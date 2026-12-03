@@ -92,7 +92,6 @@ export default function StudentAttemptsPage() {
   const [messageApi, contextHolder] = message.useMessage();
   const [attempts, setAttempts] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [statusFilter, setStatusFilter] = useState("all");
   const [search, setSearch] = useState("");
   const [pagination, setPagination] = useState({ current: 1, pageSize: 8 });
   const [total, setTotal] = useState(0);
@@ -108,7 +107,9 @@ export default function StudentAttemptsPage() {
 
   const loadAttempts = () => setRefreshKey((key) => key + 1);
 
-  // Load Attempts (server-side search, status filter and pagination)
+  // Load Attempts (server-side search and pagination).
+  // Only completed attempts are listed: an in-progress attempt is an abandoned or
+  // unfinished session with no report, and showing it looked like an extra test.
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
@@ -116,7 +117,7 @@ export default function StudentAttemptsPage() {
         setLoading(true);
         const res = await getStudentAttempts({
           assessmentId: queryAssessmentId || undefined,
-          status: statusFilter !== "all" ? statusFilter : undefined,
+          status: "completed",
           search: debouncedSearch || undefined,
           page: currentPage,
           limit: currentPageSize,
@@ -147,7 +148,7 @@ export default function StudentAttemptsPage() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [statusFilter, queryAssessmentId, debouncedSearch, currentPage, currentPageSize, refreshKey]);
+  }, [queryAssessmentId, debouncedSearch, currentPage, currentPageSize, refreshKey]);
 
   // Open Attempt Details Drawer
   const handleOpenAudit = async (record) => {
@@ -209,7 +210,6 @@ export default function StudentAttemptsPage() {
         const name = record.studentName || getCandidateName(record);
         const email = record.studentEmail || getCandidateEmail(record);
         const initial = name?.charAt(0)?.toUpperCase() || "C";
-        const isCompleted = record.status === "completed";
 
         return (
           <div className="flex items-center gap-3">
@@ -326,19 +326,6 @@ export default function StudentAttemptsPage() {
             allowClear
             className="h-9 w-full sm:w-72 rounded-lg border-gray-300 hover:border-[#9a2119]"
           />
-          <Select
-            value={statusFilter}
-            onChange={(value) => {
-              setStatusFilter(value);
-              setPagination((p) => ({ ...p, current: 1 }));
-            }}
-            style={{ width: 170 }}
-            options={[
-              { value: "all", label: "All Status" },
-              { value: "completed", label: "Completed" },
-              { value: "in_progress", label: "In Progress" },
-            ]}
-          />
         </div>
 
         {/* Attempts Table */}
@@ -349,6 +336,7 @@ export default function StudentAttemptsPage() {
           loading={loading}
           pagination={{ current: currentPage, pageSize: currentPageSize, total, showSizeChanger: true }}
           onChange={(pag) => setPagination({ current: pag.current, pageSize: pag.pageSize })}
+          locale={{ emptyText: "No completed assessments yet." }}
           scroll={{ x: 1000 }}
           className="custom-table"
         />
