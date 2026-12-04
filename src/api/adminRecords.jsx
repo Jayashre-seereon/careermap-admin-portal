@@ -20,6 +20,18 @@ export const rescheduleAdminMentorBooking = async (bookingId, data) => {
   return response.data;
 };
 
+// After a session has ended: book a new (free) session with the same mentor. data = { studentEmail, date: "YYYY-MM-DD", timeSlot: "HH:mm-HH:mm" }
+export const createAdminFollowUpSession = async (bookingId, data) => {
+  const response = await api.post(`/api/mentor-booking/admin/bookings/${bookingId}/follow-up`, data);
+  return response.data;
+};
+
+// Creates the Google Meet link for a booking that has none (e.g. Google was unavailable at payment time).
+export const createAdminGoogleMeetLink = async (bookingId) => {
+  const response = await api.post(`/api/mentor-booking/admin/bookings/${bookingId}/google-meet`);
+  return response.data;
+};
+
 export const getAdminMentorAvailability = async (mentorId) => {
   const response = await api.get(`/api/mentor/${mentorId}`);
   return response.data;
