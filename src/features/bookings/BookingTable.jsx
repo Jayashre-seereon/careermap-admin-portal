@@ -7,7 +7,7 @@ import {
 } from "@ant-design/icons";
 import { useState } from "react";
 import { getSerialNumber } from "../../utils/slNo";
-import { getAdminMentorBookings, saveAndEmailMentorMeetingLink, cancelAdminMentorBooking, rescheduleAdminMentorBooking, createAdminFollowUpSession, createAdminGoogleMeetLink } from "../../api/adminRecords";
+import { getAdminMentorBookings, saveAndEmailMentorMeetingLink, cancelAdminMentorBooking, rescheduleAdminMentorBooking, rebookAdminMentorBooking, createAdminGoogleMeetLink } from "../../api/adminRecords";
 import dayjs from "dayjs";
 import { formatCurrency } from "../../utils/format";
 import { isPaidStatus } from "../../utils/paymentStatus";
@@ -45,6 +45,10 @@ const rowsFrom = (response) => {
 };
 const getBookingChangeErrorMessage = (error, fallback) => {
   const serverMessage = error?.response?.data?.message || error?.message || "";
+  // The backend this portal talks to (VITE_API_URL) is older than the portal and lacks this action.
+  if (error?.response?.status === 404 && /^Route not found/i.test(serverMessage)) {
+    return "This action is not available on the server yet. Please deploy the latest backend and try again.";
+  }
   if (/Mentorbooking.*Mentorpayment_bookingId_fkey|Mentorpayment_bookingId_fkey/i.test(serverMessage)) {
     return "This mentor already has a paid booking for this session. Please cancel or reschedule the existing booking before making this change.";
   }
@@ -135,7 +139,18 @@ const mapBooking = (item, index) => {
     mentorId: item.mentorId ?? item.mentor?.id,
     userEmail: firstValue(item.userEmail, typeof item.user === "object" ? item.user?.email : null, ""),
     parentBookingId: item.parentBookingId ?? null,
+    // Time before the last reschedule / "Book new session" (shown in the Previous Session column).
+    previousDate: item.previousDate ? new Date(item.previousDate).toLocaleDateString("en-IN", { timeZone: IST }) : null,
+    previousTimeSlot: item.previousTimeSlot || null,
+    // Rescheduled rows from before this field existed have no changeType: treat them as "rescheduled".
+    changeType: item.changeType || (String(firstValue(item.bookingStatus, item.status, "")).toLowerCase() === "rescheduled" ? "rescheduled" : null),
   };
+};
+// History label shown above the meeting status in the Status column.
+const CHANGE_LABELS = {
+  rescheduled: "Rescheduled",
+  cancelled_rebooked: "Cancelled · New session booked",
+  completed_rebooked: "Completed · New session booked",
 };
 
 export default function BookingTable() {
@@ -165,7 +180,6 @@ export default function BookingTable() {
   const [savingChange, setSavingChange] = useState(false);
   const [creatingMeet, setCreatingMeet] = useState(false);
   const [newSessionOpen, setNewSessionOpen] = useState(false);
-  const [newSessionEmail, setNewSessionEmail] = useState("");
   const [newSessionDate, setNewSessionDate] = useState(null);
   const [newSessionStart, setNewSessionStart] = useState(null);
   const [newSessionEnd, setNewSessionEnd] = useState(null);
@@ -271,15 +285,16 @@ export default function BookingTable() {
 
   const openNewSession = (record) => {
     setSelected(record);
-    setNewSessionEmail(record.userEmail || "");
     setNewSessionDate(null);
     setNewSessionStart(null);
     setNewSessionEnd(null);
     setNewSessionOpen(true);
   };
 
+  // Cancelled or ended booking: the SAME row is booked again with the new time (no new row). The backend
+  // keeps the old time, shown in the Previous Session column.
   const handleCreateNewSession = async () => {
-    if (!selected?.id || !newSessionEmail.trim() || !newSessionDate || !newSessionStart || !newSessionEnd) return;
+    if (!selected?.id || !newSessionDate || !newSessionStart || !newSessionEnd) return;
     if (!newSessionEnd.isAfter(newSessionStart)) {
       message.error("End time must be after start time.");
       return;
@@ -287,7 +302,7 @@ export default function BookingTable() {
     setSavingChange(true);
     try {
       const timeSlot = `${newSessionStart.format("HH:mm")}-${newSessionEnd.format("HH:mm")}`;
-      const response = await createAdminFollowUpSession(selected.id, { studentEmail: newSessionEmail.trim(), date: newSessionDate.format("YYYY-MM-DD"), timeSlot });
+      const response = await rebookAdminMentorBooking(selected.id, { date: newSessionDate.format("YYYY-MM-DD"), timeSlot });
       showResult(response, "New session booked and emailed to the student and mentor.");
       setNewSessionOpen(false); setSelected(null);
       await reloadBookings();
@@ -371,6 +386,13 @@ export default function BookingTable() {
       dataIndex: "time",
       width: 120,
     },
+    {
+      title: "Previous Session",
+      width: 190,
+      render: (_, record) => record.previousTimeSlot
+        ? <span className="text-slate-500" title="Date and time before the last reschedule or new session">{record.previousDate} · {record.previousTimeSlot}</span>
+        : <span className="text-slate-400">—</span>,
+    },
       {
       title: "Received Payment",
       dataIndex: "receivedPayment",
@@ -385,25 +407,29 @@ export default function BookingTable() {
    
     {
       title: "Status",
+      // Two tags: what happened to the booking (Rescheduled / Cancelled · New session booked / Completed ·
+      // New session booked), then the current session's meeting status.
       render: (_, record) => {
         const bookingStatus = String(record.status || "pending").toLowerCase();
+        if (bookingStatus === "cancelled") return <Tag color="red">Cancelled</Tag>;
         const linkStatus = meetingStatusAt(record, now);
         const phase = sessionPhaseAt(record, now);
-        const label = bookingStatus === "cancelled"
-          ? "Cancelled"
-          : bookingStatus === "rescheduled"
-            ? `Rescheduled · ${linkStatus}`
-            : linkStatus;
-        const color = bookingStatus === "cancelled" || phase === "invalid"
+        const color = phase === "invalid"
           ? "red"
           : phase === "completed"
             ? "default"
             : phase === "live"
               ? "blue"
               : linkStatus === "Link sent" ? "green" : bookingStatus === "confirmed" || bookingStatus === "rescheduled" ? "orange" : "default";
-        return <Tag color={color}>{label}</Tag>;
+        const history = CHANGE_LABELS[record.changeType];
+        return (
+          <div className="flex flex-col items-start gap-1">
+            {history ? <Tag color="purple">{history}</Tag> : null}
+            <Tag color={color}>{linkStatus}</Tag>
+          </div>
+        );
       },
-      width: 220,
+      width: 240,
     },
     {
       title: "Cancel",
@@ -624,13 +650,15 @@ export default function BookingTable() {
         </div>
       </Modal>
 
-      <Modal open={newSessionOpen} title="Book new session" onCancel={() => setNewSessionOpen(false)} footer={<div className="flex justify-end gap-2"><Button onClick={() => setNewSessionOpen(false)}>Cancel</Button><Button type="primary" loading={savingChange} disabled={!newSessionEmail.trim() || !newSessionDate || !newSessionStart || !newSessionEnd || !newSessionEnd.isAfter(newSessionStart)} onClick={handleCreateNewSession} style={{ backgroundColor: "#9a2119", borderColor: "#9a2119", color: "#fff", opacity: 1, visibility: "visible", minWidth: 170 }}>Book & email link</Button></div>}>
+      <Modal open={newSessionOpen} title="Book new session" onCancel={() => setNewSessionOpen(false)} footer={<div className="flex justify-end gap-2"><Button onClick={() => setNewSessionOpen(false)}>Cancel</Button><Button type="primary" loading={savingChange} disabled={!newSessionDate || !newSessionStart || !newSessionEnd || !newSessionEnd.isAfter(newSessionStart)} onClick={handleCreateNewSession} style={{ backgroundColor: "#9a2119", borderColor: "#9a2119", color: "#fff", opacity: 1, visibility: "visible", minWidth: 170 }}>Book & email link</Button></div>}>
         <p>
-          {String(selected?.status).toLowerCase() === "cancelled" ? "This session was cancelled." : "The previous session has ended."}{" "}
-          Book a new, free session with <b>{selected?.member}</b>. A Google Meet link is created and emailed to the student and the mentor.
+          {isCancelledPaid(selected || {})
+            ? <>This session was cancelled. Choose a new date and time to book it again with <b>{selected?.member}</b>.</>
+            : <>This session has ended. Choose a date and time for a new, free session with <b>{selected?.member}</b>.</>}{" "}
+          This same booking row is updated with the new time (no new row is added, and the old time is shown under Previous Session). A new Google Meet link is created and emailed to the student and the mentor.
         </p>
-        <label htmlFor="new-session-email" className="block text-sm font-semibold text-slate-700 mb-1">Student email</label>
-        <AntInput id="new-session-email" className="mb-4" type="email" value={newSessionEmail} onChange={(event) => setNewSessionEmail(event.target.value)} placeholder="student@example.com" />
+        <p className="mb-2 text-sm"><b>Student:</b> {selected?.user}{selected?.userEmail ? ` (${selected.userEmail})` : ""}</p>
+        <p className="mb-4 text-sm"><b>Current session:</b> {selected?.date} · {selected?.time}</p>
         <label htmlFor="new-session-date" className="block text-sm font-semibold text-slate-700 mb-1">Date</label>
         <DatePicker
           id="new-session-date"
@@ -673,7 +701,7 @@ export default function BookingTable() {
         {newSessionDate && newSessionStart && newSessionEnd && newSessionEnd.isAfter(newSessionStart) && (
           <p className="mt-3 mb-0 text-sm"><b>New session:</b> {formatPickedSession(newSessionDate, newSessionStart, newSessionEnd)}</p>
         )}
-        <p className="mt-3 mb-0 text-xs text-slate-500">The student must already have a CareerMap account with this email. The end time is filled in as start + 45 minutes; you can change it.</p>
+        <p className="mt-3 mb-0 text-xs text-slate-500">The end time is filled in as start + 45 minutes; you can change it.</p>
       </Modal>
     </div>
   );

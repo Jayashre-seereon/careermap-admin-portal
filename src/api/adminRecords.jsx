@@ -26,6 +26,12 @@ export const createAdminFollowUpSession = async (bookingId, data) => {
   return response.data;
 };
 
+// A cancelled paid booking: book it again on the same row. data = { date: "YYYY-MM-DD", timeSlot: "HH:mm-HH:mm" }
+export const rebookAdminMentorBooking = async (bookingId, data) => {
+  const response = await api.post(`/api/mentor-booking/admin/bookings/${bookingId}/rebook`, data);
+  return response.data;
+};
+
 // Creates the Google Meet link for a booking that has none (e.g. Google was unavailable at payment time).
 export const createAdminGoogleMeetLink = async (bookingId) => {
   const response = await api.post(`/api/mentor-booking/admin/bookings/${bookingId}/google-meet`);
