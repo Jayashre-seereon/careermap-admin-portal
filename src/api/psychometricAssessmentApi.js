@@ -232,6 +232,7 @@ export const updateClusterWeights = async (clusterId, weightsPayload) => {
 export const getStudentAttempts = async (params = {}) => {
   const query = new URLSearchParams();
   if (params.assessmentId) query.append("assessmentId", params.assessmentId);
+  if (params.instituteId) query.append("instituteId", params.instituteId);
   if (params.status && params.status !== "all") query.append("status", params.status);
   if (params.search) query.append("search", params.search);
   if (params.page) query.append("page", params.page);
@@ -240,6 +241,15 @@ export const getStudentAttempts = async (params = {}) => {
   const queryString = query.toString() ? `?${query.toString()}` : "";
   const res = await api.get(`${BASE_PREFIX}/admin/attempts${queryString}`);
   return res.data;
+};
+
+// How many of one institute's students took the psychometric test:
+// { instituteName, totalStudents, completedStudents, inProgressStudents, notStartedStudents, completedAttempts }
+export const getInstituteAttemptStats = async (instituteId, assessmentId) => {
+  const res = await api.get(`${BASE_PREFIX}/admin/institute-attempt-stats`, {
+    params: { instituteId, ...(assessmentId ? { assessmentId } : {}) },
+  });
+  return res.data?.data;
 };
 
 export const getInstituteStudents = async () => {

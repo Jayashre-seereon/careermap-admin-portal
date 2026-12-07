@@ -32,8 +32,10 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   getAttemptDetails,
   getStudentAttempts,
+  getInstituteAttemptStats,
   getApiErrorMessage,
 } from "../../api/psychometricAssessmentApi";
+import { getInstitutes } from "../../api/institutions";
 import { FACET_MAP } from "./psychometricConstants";
 import { buildAttemptAnswerRows } from "./attemptAnswers";
 import { getSerialNumber } from "../../utils/slNo";
@@ -99,6 +101,48 @@ export default function StudentAttemptsPage() {
   const debouncedSearch = useDebouncedValue(search.trim(), 400);
   const { current: currentPage, pageSize: currentPageSize } = pagination;
 
+  // Institute filter + that institute's test progress
+  const [institutes, setInstitutes] = useState([]);
+  const [instituteId, setInstituteId] = useState(null);
+  const [statsResult, setStatsResult] = useState({ key: null, data: null, error: "" });
+  const statsKey = instituteId ? `${instituteId}:${queryAssessmentId || ""}:${refreshKey}` : null;
+
+  useEffect(() => {
+    let cancelled = false;
+    getInstitutes()
+      .then((res) => {
+        if (cancelled) return;
+        const rows = Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [];
+        setInstitutes(rows.filter((row) => row?.id).sort((a, b) => String(a.name).localeCompare(String(b.name))));
+      })
+      .catch((err) => {
+        if (!cancelled) messageApi.warning(getApiErrorMessage(err, "Could not load institutes for the filter."));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [messageApi]);
+
+  useEffect(() => {
+    if (!statsKey) return undefined;
+    let cancelled = false;
+    getInstituteAttemptStats(instituteId, queryAssessmentId)
+      .then((data) => {
+        if (!cancelled) setStatsResult({ key: statsKey, data, error: "" });
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setStatsResult({ key: statsKey, data: null, error: getApiErrorMessage(err, "Could not load institute statistics.") });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [statsKey, instituteId, queryAssessmentId]);
+
+  const currentStats = statsKey && statsResult.key === statsKey ? statsResult : null;
+  const statsLoading = Boolean(statsKey) && !currentStats;
+
   // Drawer State
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [selectedAttempt, setSelectedAttempt] = useState(null);
@@ -117,6 +161,7 @@ export default function StudentAttemptsPage() {
         setLoading(true);
         const res = await getStudentAttempts({
           assessmentId: queryAssessmentId || undefined,
+          instituteId: instituteId || undefined,
           status: "completed",
           search: debouncedSearch || undefined,
           page: currentPage,
@@ -148,7 +193,7 @@ export default function StudentAttemptsPage() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [queryAssessmentId, debouncedSearch, currentPage, currentPageSize, refreshKey]);
+  }, [queryAssessmentId, instituteId, debouncedSearch, currentPage, currentPageSize, refreshKey]);
 
   // Open Attempt Details Drawer
   const handleOpenAudit = async (record) => {
@@ -314,7 +359,20 @@ export default function StudentAttemptsPage() {
       <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm space-y-4">
         {/* Filters and Search Bar */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-gray-100 pb-4">
-        
+          <Select
+            showSearch
+            allowClear
+            placeholder="All institutes"
+            value={instituteId ?? undefined}
+            onChange={(value) => {
+              setInstituteId(value ?? null);
+              setPagination((p) => ({ ...p, current: 1 }));
+            }}
+            optionFilterProp="label"
+            options={institutes.map((inst) => ({ value: inst.id, label: inst.name }))}
+            className="w-full sm:w-72"
+            notFoundContent="No institutes"
+          />
           <Input
             placeholder="Search candidate name, email, RIASEC..."
             prefix={<SearchOutlined className="text-[#9a2119]" />}
@@ -328,6 +386,53 @@ export default function StudentAttemptsPage() {
           />
         </div>
 
+        {/* Selected institute: how many of its students took the test */}
+        {instituteId && (
+          <div className="rounded-xl border border-rose-100 bg-rose-50/40 p-4">
+            {currentStats?.error ? (
+              <div className="text-sm text-red-600">{currentStats.error}</div>
+            ) : (
+              <Spin spinning={statsLoading}>
+                <div className="mb-3 text-sm font-semibold text-gray-800">
+                  {currentStats?.data?.instituteName || institutes.find((inst) => inst.id === instituteId)?.name || "Institute"}
+                </div>
+                <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                  {[
+                    {
+                      label: "Student limit",
+                      value: currentStats?.data?.studentLimit,
+                      hint: currentStats?.data?.studentLimit != null
+                        ? `${Math.max(0, currentStats.data.studentLimit - currentStats.data.totalStudents)} seats available`
+                        : "Students this institute may register",
+                      color: "text-[#9a2119]",
+                    },
+                    { label: "Total students", value: currentStats?.data?.totalStudents, hint: "Registered under this institute", color: "text-gray-900" },
+                    { label: "Test completed", value: currentStats?.data?.completedStudents, hint: "Students with a report", color: "text-green-700" },
+                    {
+                      // Everyone without a completed test (never started + started but not submitted)
+                      label: "Not given test",
+                      value: currentStats?.data ? Math.max(0, currentStats.data.totalStudents - currentStats.data.completedStudents) : undefined,
+                      hint: "Have not completed the test",
+                      color: "text-gray-500",
+                    },
+                  ].map((tile) => (
+                    <div key={tile.label} className="rounded-lg border border-gray-200 bg-white px-4 py-3">
+                      <div className="text-xs font-medium text-gray-500">{tile.label}</div>
+                      <div className={`mt-1 text-2xl font-bold ${tile.color}`}>{tile.value ?? "—"}</div>
+                      <div className="text-[11px] text-gray-400">{tile.hint}</div>
+                    </div>
+                  ))}
+                </div>
+                {currentStats?.data && currentStats.data.completedAttempts !== currentStats.data.completedStudents && (
+                  <div className="mt-2 text-xs text-gray-500">
+                    {currentStats.data.completedAttempts} completed reports in the list below (some students took the test more than once).
+                  </div>
+                )}
+              </Spin>
+            )}
+          </div>
+        )}
+
         {/* Attempts Table */}
         <Table
           rowKey="id"
@@ -336,7 +441,7 @@ export default function StudentAttemptsPage() {
           loading={loading}
           pagination={{ current: currentPage, pageSize: currentPageSize, total, showSizeChanger: true }}
           onChange={(pag) => setPagination({ current: pag.current, pageSize: pag.pageSize })}
-          locale={{ emptyText: "No completed assessments yet." }}
+          locale={{ emptyText: instituteId ? "No completed assessments for this institute yet." : "No completed assessments yet." }}
           scroll={{ x: 1000 }}
           className="custom-table"
         />
