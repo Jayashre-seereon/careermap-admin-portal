@@ -5,6 +5,17 @@ export const getAdminMentorBookings = async (params) => {
   return response.data;
 };
 
+// Payment receipts (the same page the user received by e-mail) -> { receipt, html }
+export const getSubscriptionReceipt = async (subscriptionId) => {
+  const response = await api.get(`/api/admin/subscribers/${subscriptionId}/receipt`);
+  return response.data?.data;
+};
+
+export const getMentorBookingReceipt = async (bookingId) => {
+  const response = await api.get(`/api/admin/mentor-bookings/${bookingId}/receipt`);
+  return response.data?.data;
+};
+
 export const saveAndEmailMentorMeetingLink = async (bookingId, meetingUrl) => {
   const response = await api.put(`/api/mentor-booking/admin/bookings/${bookingId}/meeting-link`, { meetingUrl });
   return response.data;

@@ -5,6 +5,8 @@ import {
   SearchOutlined,
   ReloadOutlined,
 } from "@ant-design/icons";
+import ReceiptModal from "../receipts/ReceiptModal";
+import ViewReceiptButton from "../receipts/ViewReceiptButton";
 import { useState } from "react";
 import { getSerialNumber } from "../../utils/slNo";
 import { getAdminMentorBookings, saveAndEmailMentorMeetingLink, cancelAdminMentorBooking, rescheduleAdminMentorBooking, rebookAdminMentorBooking, createAdminGoogleMeetLink } from "../../api/adminRecords";
@@ -183,6 +185,7 @@ export default function BookingTable() {
   const [newSessionDate, setNewSessionDate] = useState(null);
   const [newSessionStart, setNewSessionStart] = useState(null);
   const [newSessionEnd, setNewSessionEnd] = useState(null);
+  const [receiptTarget, setReceiptTarget] = useState(null);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 15000);
@@ -403,6 +406,15 @@ export default function BookingTable() {
       dataIndex: "transactionId",
       width: 180,
       ellipsis: true,
+    },
+    {
+      // Payment receipt of the Razorpay payment (free follow-up sessions have none).
+      title: "Receipt",
+      align: "center",
+      width: 180,
+      render: (_, record) => record.receiptAvailable
+        ? <ViewReceiptButton onClick={() => setReceiptTarget({ type: "mentorBooking", id: record.id })} />
+        : <span className="text-slate-400" title={record.parentBookingId ? "Free follow-up session: no payment, so no receipt" : "No completed payment"}>{record.parentBookingId ? "Free session" : "—"}</span>,
     },
    
     {
@@ -703,6 +715,8 @@ export default function BookingTable() {
         )}
         <p className="mt-3 mb-0 text-xs text-slate-500">The end time is filled in as start + 45 minutes; you can change it.</p>
       </Modal>
+
+      <ReceiptModal target={receiptTarget} onClose={() => setReceiptTarget(null)} />
     </div>
   );
 }

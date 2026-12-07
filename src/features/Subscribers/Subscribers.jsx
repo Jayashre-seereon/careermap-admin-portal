@@ -3,6 +3,8 @@ import { Alert, Button, Input, Select, Spin, Table, Tag } from "antd";
 import { ReloadOutlined, SearchOutlined } from "@ant-design/icons";
 import api from "../../api/axios";
 import { formatCurrency } from "../../utils/format";
+import ReceiptModal from "../receipts/ReceiptModal";
+import ViewReceiptButton from "../receipts/ViewReceiptButton";
 
 const formatDate = (value) => {
   if (!value) return "—";
@@ -19,6 +21,7 @@ export default function Subscribers() {
   const [error, setError] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [pagination, setPagination] = useState({ current: 1, pageSize: 10 });
+  const [receiptTarget, setReceiptTarget] = useState(null);
 
   const loadSubscribers = useCallback(async () => {
     setLoading(true);
@@ -47,7 +50,7 @@ export default function Subscribers() {
         if (statusFilter === "expired" ? !isExpired : isExpired) return false;
       }
       if (!query) return true;
-      return [item.userName, item.userEmail, item.userMobile, item.planName, item.planType, item.status]
+      return [item.userName, item.userEmail, item.userMobile, item.planName, item.planType, item.status, item.transactionId]
         .some((value) => String(value ?? "").toLowerCase().includes(query));
     });
   }, [search, statusFilter, subscribers]);
@@ -70,6 +73,16 @@ export default function Subscribers() {
       },
     },
     { title: "Subscribed At", dataIndex: "createdAt", key: "createdAt", render: formatDate },
+    { title: "Transaction ID", dataIndex: "transactionId", key: "transactionId", render: (value) => value || "—" },
+    {
+      title: "Receipt",
+      key: "receipt",
+      align: "center",
+      width: 180,
+      render: (_, record) => record.id
+        ? <ViewReceiptButton onClick={() => setReceiptTarget({ type: "subscription", id: record.id })} />
+        : "—",
+    },
   ];
 
   return (
@@ -118,6 +131,7 @@ export default function Subscribers() {
           scroll={{ x: "max-content" }}
         />
       </div>
+      <ReceiptModal target={receiptTarget} onClose={() => setReceiptTarget(null)} />
     </div>
   );
 }
