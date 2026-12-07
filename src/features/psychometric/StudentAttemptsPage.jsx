@@ -388,7 +388,6 @@ export default function StudentAttemptsPage() {
                       {answerAudit.summary.answered} of {answerAudit.summary.total}
                     </b>
                   </span>
-                  <span className="text-gray-400">View only</span>
                 </div>
                 <Select
                   value={answerSection}
@@ -439,7 +438,13 @@ export default function StudentAttemptsPage() {
                     width: 200,
                     render: (_, rec) =>
                       rec.answered ? (
-                        <span className="text-xs font-semibold text-gray-900">{rec.selected}</span>
+                        <span
+                          className={`text-xs font-semibold ${
+                            rec.dontKnow ? "italic text-amber-700" : "text-gray-900"
+                          }`}
+                        >
+                          {rec.selected}
+                        </span>
                       ) : (
                         <span className="text-xs italic text-gray-400">Not answered</span>
                       ),

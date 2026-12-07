@@ -34,10 +34,28 @@ const PROFILING_CODES = new Set([
 
 const isProfilingSection = (code) => PROFILING_CODES.has(String(code || "").toLowerCase().trim());
 
+const isAptitudeSection = (code) => ["aptitude", "aptitudes"].includes(String(code || "").toLowerCase().trim());
+
 const hasValue = (v) => v !== null && v !== undefined;
+
+const isImageUrl = (text) =>
+  typeof text === "string" && /^https?:\/\/.*\.(jpg|jpeg|png|gif|webp)(\?.*)?$/i.test(text);
+
+export const DONT_KNOW_LABEL = "I Don't Know";
+
+const optionLabel = (option, options) => {
+  if (!option) return null;
+  const idx = options.findIndex((o) => Number(o.id) === Number(option.id));
+  const letter = idx >= 0 ? `${String.fromCharCode(65 + idx)}. ` : "";
+  return `${letter}${isImageUrl(option.optionText) ? "(image)" : option.optionText ?? ""}`;
+};
 
 const buildRow = ({ question, section, answer, index }) => {
   const options = Array.isArray(question.options) ? question.options : [];
+  const isAptitude = isAptitudeSection(section?.code);
+  // Aptitude answer saved with no option = the student chose "I Don't Know" (scored 0)
+  const dontKnow =
+    Boolean(answer) && isAptitude && !hasValue(answer.selectedOptionId) && !hasValue(answer.likertValue);
 
   const base = {
     key: question.id ?? `${section?.code}-${question.itemId}-${index}`,
@@ -46,9 +64,14 @@ const buildRow = ({ question, section, answer, index }) => {
     sectionTitle: section?.title || section?.code || "General",
     answered: false,
     selected: null,
+    dontKnow,
   };
 
   if (!answer) return base;
+
+  if (dontKnow) {
+    return { ...base, answered: true, selected: DONT_KNOW_LABEL };
+  }
 
   // Likert (1-5 rating)
   if (hasValue(answer.likertValue)) {
@@ -66,7 +89,7 @@ const buildRow = ({ question, section, answer, index }) => {
     return {
       ...base,
       answered: true,
-      selected: chosen?.optionText ?? `Option #${answer.selectedOptionId}`,
+      selected: (isAptitude ? optionLabel(chosen, options) : chosen?.optionText) ?? `Option #${answer.selectedOptionId}`,
     };
   }
 
