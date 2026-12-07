@@ -5,9 +5,11 @@ import {
   SearchOutlined,
   ReloadOutlined,
 } from "@ant-design/icons";
+import ReceiptModal from "../receipts/ReceiptModal";
+import ViewReceiptButton from "../receipts/ViewReceiptButton";
 import { useState } from "react";
 import { getSerialNumber } from "../../utils/slNo";
-import { getAdminMentorBookings, saveAndEmailMentorMeetingLink, cancelAdminMentorBooking, rescheduleAdminMentorBooking } from "../../api/adminRecords";
+import { getAdminMentorBookings, saveAndEmailMentorMeetingLink, cancelAdminMentorBooking, rescheduleAdminMentorBooking, rebookAdminMentorBooking, createAdminGoogleMeetLink } from "../../api/adminRecords";
 import dayjs from "dayjs";
 import { formatCurrency } from "../../utils/format";
 import { isPaidStatus } from "../../utils/paymentStatus";
@@ -45,6 +47,10 @@ const rowsFrom = (response) => {
 };
 const getBookingChangeErrorMessage = (error, fallback) => {
   const serverMessage = error?.response?.data?.message || error?.message || "";
+  // The backend this portal talks to (VITE_API_URL) is older than the portal and lacks this action.
+  if (error?.response?.status === 404 && /^Route not found/i.test(serverMessage)) {
+    return "This action is not available on the server yet. Please deploy the latest backend and try again.";
+  }
   if (/Mentorbooking.*Mentorpayment_bookingId_fkey|Mentorpayment_bookingId_fkey/i.test(serverMessage)) {
     return "This mentor already has a paid booking for this session. Please cancel or reschedule the existing booking before making this change.";
   }
@@ -64,12 +70,54 @@ const getMeetingStart = (dateValue, timeSlot) => {
   if (period === "AM" && hours === 12) hours = 0;
   return new Date(`${dateKey}T${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:00+05:30`);
 };
-const meetingStatusAt = (booking, now) => {
+// Same rule as the backend (src/utils/mentorBookingTime.js): the end of the slot, or start + 45 minutes.
+const DEFAULT_SESSION_MINUTES = 45;
+const getMeetingEnd = (dateValue, timeSlot) => {
+  const startsAt = getMeetingStart(dateValue, timeSlot);
+  if (!startsAt || Number.isNaN(startsAt.getTime())) return null;
+  const endPart = String(timeSlot || "").split("-")[1]?.trim();
+  const endsAt = endPart ? getMeetingStart(dateValue, endPart) : null;
+  if (!endsAt || Number.isNaN(endsAt.getTime())) return new Date(startsAt.getTime() + DEFAULT_SESSION_MINUTES * 60000);
+  return endsAt > startsAt ? endsAt : new Date(endsAt.getTime() + 24 * 60 * 60000);
+};
+// upcoming (before start) · live (start → end) · completed (after end) · invalid
+const sessionPhaseAt = (booking, now) => {
   const startsAt = getMeetingStart(booking.bookingDateValue, booking.bookingTimeValue);
-  if (!startsAt || Number.isNaN(startsAt.getTime())) return "Schedule invalid";
-  if (startsAt <= now) return "Expired";
+  const endsAt = getMeetingEnd(booking.bookingDateValue, booking.bookingTimeValue);
+  if (!startsAt || !endsAt || Number.isNaN(startsAt.getTime())) return "invalid";
+  if (now < startsAt) return "upcoming";
+  return now < endsAt ? "live" : "completed";
+};
+const meetingStatusAt = (booking, now) => {
+  const phase = sessionPhaseAt(booking, now);
+  if (phase === "invalid") return "Schedule invalid";
+  if (phase === "completed") return "Completed";
+  if (phase === "live") return booking.meetingUrl ? "In progress" : "In progress · No link";
   return booking.meetingUrl ? "Link sent" : "Link required";
 };
+const isActivePaid = (record) => ["confirmed", "rescheduled"].includes(String(record.status).toLowerCase()) && isPaidStatus(record.paymentStatus);
+const isCancelledPaid = (record) => String(record.status).toLowerCase() === "cancelled" && isPaidStatus(record.paymentStatus);
+// Until the session ENDS: reschedule, cancel, send link. After it ends: only "Book new session".
+const isBeforeEnd = (record, now) => ["upcoming", "live"].includes(sessionPhaseAt(record, now));
+// Time-picker limits shared by the Reschedule and Book new session dialogs. Every hour and minute is
+// shown; only times that have already passed are disabled.
+const range = (length) => Array.from({ length }, (_, index) => index);
+// Disables every time up to and including `limit` (a dayjs value).
+const disableUpTo = (limit) => ({
+  disabledHours: () => range(limit.minute() === 59 ? limit.hour() + 1 : limit.hour()),
+  disabledMinutes: (hour) => (hour === limit.hour() ? range(limit.minute() + 1) : []),
+});
+// Start time: on today, only times after now.
+const startTimeLimits = (selectedDate) => (selectedDate?.isSame(dayjs(), "day") ? disableUpTo(dayjs()) : {});
+// End time: only times after the start time (the session must end on the same day).
+const endTimeLimits = (startTime) => (startTime ? disableUpTo(startTime) : {});
+// Suggested end time: start + 45 minutes, unless that runs past midnight.
+const suggestedEnd = (startTime) => {
+  if (!startTime) return null;
+  const end = startTime.add(DEFAULT_SESSION_MINUTES, "minute");
+  return end.isSame(startTime, "day") ? end : null;
+};
+const formatPickedSession = (date, start, end) => `${date.format("dddd, D MMMM YYYY")} · ${start.format("h:mm A")} – ${end.format("h:mm A")}`;
 const mapBooking = (item, index) => {
   const user = firstValue(item.user, item.student, item.customer, item.userName, item.studentName);
   const mentor = firstValue(item.mentor, item.member, item.mentorName);
@@ -91,7 +139,20 @@ const mapBooking = (item, index) => {
     status: String(firstValue(item.bookingStatus, item.status, "pending")).trim().toLowerCase(),
     paymentStatus: String(firstValue(item.paymentStatus, item.payment?.status, "pending")).trim().toLowerCase(),
     mentorId: item.mentorId ?? item.mentor?.id,
+    userEmail: firstValue(item.userEmail, typeof item.user === "object" ? item.user?.email : null, ""),
+    parentBookingId: item.parentBookingId ?? null,
+    // Time before the last reschedule / "Book new session" (shown in the Previous Session column).
+    previousDate: item.previousDate ? new Date(item.previousDate).toLocaleDateString("en-IN", { timeZone: IST }) : null,
+    previousTimeSlot: item.previousTimeSlot || null,
+    // Rescheduled rows from before this field existed have no changeType: treat them as "rescheduled".
+    changeType: item.changeType || (String(firstValue(item.bookingStatus, item.status, "")).toLowerCase() === "rescheduled" ? "rescheduled" : null),
   };
+};
+// History label shown above the meeting status in the Status column.
+const CHANGE_LABELS = {
+  rescheduled: "Rescheduled",
+  cancelled_rebooked: "Cancelled · New session booked",
+  completed_rebooked: "Completed · New session booked",
 };
 
 export default function BookingTable() {
@@ -118,8 +179,13 @@ export default function BookingTable() {
   const [rescheduleDate, setRescheduleDate] = useState(null);
   const [rescheduleStartTime, setRescheduleStartTime] = useState(null);
   const [rescheduleEndTime, setRescheduleEndTime] = useState(null);
-  const [rescheduleMeetingUrl, setRescheduleMeetingUrl] = useState("");
   const [savingChange, setSavingChange] = useState(false);
+  const [creatingMeet, setCreatingMeet] = useState(false);
+  const [newSessionOpen, setNewSessionOpen] = useState(false);
+  const [newSessionDate, setNewSessionDate] = useState(null);
+  const [newSessionStart, setNewSessionStart] = useState(null);
+  const [newSessionEnd, setNewSessionEnd] = useState(null);
+  const [receiptTarget, setReceiptTarget] = useState(null);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 15000);
@@ -154,10 +220,21 @@ export default function BookingTable() {
 
   const goToFirstPage = () => setPagination((p) => ({ ...p, current: 1 }));
 
-  const canRescheduleBooking = (record) => ["confirmed", "rescheduled"].includes(String(record.status).toLowerCase())
-    && isPaidStatus(record.paymentStatus);
-  const canCancelBooking = (record) => canRescheduleBooking(record)
-    && !["Expired", "Schedule invalid"].includes(meetingStatusAt(record, now));
+  const canRescheduleBooking = (record) => isActivePaid(record) && isBeforeEnd(record, now);
+  const canCancelBooking = (record) => isActivePaid(record) && isBeforeEnd(record, now);
+  const canSendLink = (record) => isActivePaid(record) && !record.meetingUrl && isBeforeEnd(record, now);
+  // After a paid session ends, or once it is cancelled, the admin can book a new (free) session.
+  const canBookNewSession = (record) => (isActivePaid(record) && sessionPhaseAt(record, now) === "completed") || isCancelledPaid(record);
+
+  // Success toast, or a longer warning when an email failed or Google Meet had a problem.
+  const showResult = (response, fallback) => {
+    const result = response?.data || {};
+    if (result.meetingWarning || (result.emailNotification && !result.emailNotification.sent)) {
+      message.warning(response?.message || fallback, 10);
+    } else {
+      message.success(response?.message || fallback);
+    }
+  };
 
   const handleReset = () => {
     setSearch("");
@@ -179,7 +256,7 @@ export default function BookingTable() {
       const response = await saveAndEmailMentorMeetingLink(bookingId, enteredUrl);
       const savedUrl = response?.data?.meetingUrl || enteredUrl;
       setData((current) => current.map((item) => item.id === bookingId || item.key === bookingId ? { ...item, meetingUrl: savedUrl, meetingLinkStatus: "Link sent" } : item));
-      message.success(response?.message || "Meeting link emailed to the student and mentor.");
+      showResult(response, "Meeting link emailed to the student and mentor.");
       setOpen(false);
       setSelected(null);
       setMeetingUrl("");
@@ -188,6 +265,52 @@ export default function BookingTable() {
     } finally {
       setSavingMeetingUrl(false);
     }
+  };
+
+  const handleCreateGoogleMeet = async () => {
+    const bookingId = selected?.id ?? selected?.key;
+    if (!bookingId) return;
+    setCreatingMeet(true);
+    try {
+      const response = await createAdminGoogleMeetLink(bookingId);
+      const savedUrl = response?.data?.meetingUrl;
+      setData((current) => current.map((item) => item.id === bookingId || item.key === bookingId ? { ...item, meetingUrl: savedUrl, meetingLinkStatus: "Link sent" } : item));
+      showResult(response, "Google Meet link created and emailed to the student and mentor.");
+      setOpen(false);
+      setSelected(null);
+      setMeetingUrl("");
+    } catch (err) {
+      message.error(err?.response?.data?.message || err?.message || "Could not create the Google Meet link.");
+    } finally {
+      setCreatingMeet(false);
+    }
+  };
+
+  const openNewSession = (record) => {
+    setSelected(record);
+    setNewSessionDate(null);
+    setNewSessionStart(null);
+    setNewSessionEnd(null);
+    setNewSessionOpen(true);
+  };
+
+  // Cancelled or ended booking: the SAME row is booked again with the new time (no new row). The backend
+  // keeps the old time, shown in the Previous Session column.
+  const handleCreateNewSession = async () => {
+    if (!selected?.id || !newSessionDate || !newSessionStart || !newSessionEnd) return;
+    if (!newSessionEnd.isAfter(newSessionStart)) {
+      message.error("End time must be after start time.");
+      return;
+    }
+    setSavingChange(true);
+    try {
+      const timeSlot = `${newSessionStart.format("HH:mm")}-${newSessionEnd.format("HH:mm")}`;
+      const response = await rebookAdminMentorBooking(selected.id, { date: newSessionDate.format("YYYY-MM-DD"), timeSlot });
+      showResult(response, "New session booked and emailed to the student and mentor.");
+      setNewSessionOpen(false); setSelected(null);
+      await reloadBookings();
+    } catch (err) { message.error(getBookingChangeErrorMessage(err, "Could not book the new session.")); }
+    finally { setSavingChange(false); }
   };
 
   const reloadBookings = async () => {
@@ -199,10 +322,7 @@ export default function BookingTable() {
     setSavingChange(true);
     try {
       const response = await cancelAdminMentorBooking(selected.id, cancelReason.trim());
-      message.success(response?.message || "Booking cancelled.");
-      if (response?.data?.emailNotification && !response.data.emailNotification.sent) {
-        message.error(`Email failed: ${response.data.emailNotification.failures.map((failure) => `${failure.role}${failure.email ? ` (${failure.email})` : ""}: ${failure.error}`).join("; ")}`, 10);
-      }
+      showResult(response, "Booking cancelled.");
       setCancelOpen(false); setOpen(false); setCancelReason(""); setSelected(null);
       await reloadBookings();
     } catch (err) { message.error(getBookingChangeErrorMessage(err, "Could not cancel booking.")); }
@@ -214,25 +334,21 @@ export default function BookingTable() {
     setRescheduleDate(null);
     setRescheduleStartTime(null);
     setRescheduleEndTime(null);
-    setRescheduleMeetingUrl("");
     setRescheduleOpen(true);
   };
 
+  // The meeting link never changes on a reschedule: the backend emails the current link again.
   const handleReschedule = async () => {
     if (!selected?.id || !rescheduleDate || !rescheduleStartTime || !rescheduleEndTime) return;
     if (!rescheduleEndTime.isAfter(rescheduleStartTime)) {
       message.error("End time must be after start time.");
       return;
     }
-    const enteredMeetingUrl = rescheduleMeetingUrl.trim();
     setSavingChange(true);
     try {
       const timeSlot = `${rescheduleStartTime.format("HH:mm")}-${rescheduleEndTime.format("HH:mm")}`;
-      const response = await rescheduleAdminMentorBooking(selected.id, { date: rescheduleDate.format("YYYY-MM-DD"), timeSlot, meetingUrl: enteredMeetingUrl || undefined });
-      message.success(response?.message || "Booking rescheduled.");
-      if (response?.data?.emailNotification && !response.data.emailNotification.sent) {
-        message.error(`Email failed: ${response.data.emailNotification.failures.map((failure) => `${failure.role}${failure.email ? ` (${failure.email})` : ""}: ${failure.error}`).join("; ")}`, 10);
-      }
+      const response = await rescheduleAdminMentorBooking(selected.id, { date: rescheduleDate.format("YYYY-MM-DD"), timeSlot });
+      showResult(response, "Booking rescheduled.");
       setRescheduleOpen(false); setOpen(false); setSelected(null);
       await reloadBookings();
     } catch (err) { message.error(getBookingChangeErrorMessage(err, "Could not reschedule booking.")); }
@@ -256,6 +372,12 @@ export default function BookingTable() {
       dataIndex: "member",
       width: 220,
       ellipsis: true,
+      render: (value, record) => (
+        <span>
+          {value}
+          {record.parentBookingId ? <Tag color="purple" style={{ marginLeft: 8 }} title={`Follow-up of booking #${record.parentBookingId}`}>Follow-up</Tag> : null}
+        </span>
+      ),
     },
     {
       title: "Date",
@@ -266,6 +388,13 @@ export default function BookingTable() {
       title: "Time",
       dataIndex: "time",
       width: 120,
+    },
+    {
+      title: "Previous Session",
+      width: 190,
+      render: (_, record) => record.previousTimeSlot
+        ? <span className="text-slate-500" title="Date and time before the last reschedule or new session">{record.previousDate} · {record.previousTimeSlot}</span>
+        : <span className="text-slate-400">—</span>,
     },
       {
       title: "Received Payment",
@@ -278,22 +407,41 @@ export default function BookingTable() {
       width: 180,
       ellipsis: true,
     },
+    {
+      // Payment receipt of the Razorpay payment (free follow-up sessions have none).
+      title: "Receipt",
+      align: "center",
+      width: 180,
+      render: (_, record) => record.receiptAvailable
+        ? <ViewReceiptButton onClick={() => setReceiptTarget({ type: "mentorBooking", id: record.id })} />
+        : <span className="text-slate-400" title={record.parentBookingId ? "Free follow-up session: no payment, so no receipt" : "No completed payment"}>{record.parentBookingId ? "Free session" : "—"}</span>,
+    },
    
     {
       title: "Status",
+      // Two tags: what happened to the booking (Rescheduled / Cancelled · New session booked / Completed ·
+      // New session booked), then the current session's meeting status.
       render: (_, record) => {
         const bookingStatus = String(record.status || "pending").toLowerCase();
+        if (bookingStatus === "cancelled") return <Tag color="red">Cancelled</Tag>;
         const linkStatus = meetingStatusAt(record, now);
-        const expired = linkStatus === "Expired" || linkStatus === "Schedule invalid";
-        const label = bookingStatus === "cancelled"
-          ? "Cancelled"
-          : bookingStatus === "rescheduled"
-            ? `Rescheduled · ${linkStatus}`
-            : linkStatus;
-        const color = bookingStatus === "cancelled" || expired ? "red" : linkStatus === "Link sent" ? "green" : bookingStatus === "confirmed" ? "orange" : "default";
-        return <Tag color={color}>{label}</Tag>;
+        const phase = sessionPhaseAt(record, now);
+        const color = phase === "invalid"
+          ? "red"
+          : phase === "completed"
+            ? "default"
+            : phase === "live"
+              ? "blue"
+              : linkStatus === "Link sent" ? "green" : bookingStatus === "confirmed" || bookingStatus === "rescheduled" ? "orange" : "default";
+        const history = CHANGE_LABELS[record.changeType];
+        return (
+          <div className="flex flex-col items-start gap-1">
+            {history ? <Tag color="purple">{history}</Tag> : null}
+            <Tag color={color}>{linkStatus}</Tag>
+          </div>
+        );
       },
-      width: 220,
+      width: 240,
     },
     {
       title: "Cancel",
@@ -315,8 +463,16 @@ export default function BookingTable() {
       title: "Send",
       align: "center",
       width: 80,
-      render: (_, record) => String(record.status).toLowerCase() === "confirmed" && isPaidStatus(record.paymentStatus) && !record.meetingUrl && meetingStatusAt(record, now) !== "Expired" && meetingStatusAt(record, now) !== "Schedule invalid"
+      render: (_, record) => canSendLink(record)
         ? <Button title="Send meeting link" onClick={() => { setSelected({ ...record, meetingLinkStatus: meetingStatusAt(record, new Date()) }); setMeetingUrl(record.meetingUrl || ""); setOpen(true); }} className="!flex !h-8 !w-8 !items-center !justify-center !border !border-[#9a2119] !text-[#9a2119] !opacity-100 !visible"><SendOutlined /></Button>
+        : null,
+    },
+    {
+      title: "New Session",
+      align: "center",
+      width: 160,
+      render: (_, record) => canBookNewSession(record)
+        ? <Button size="small" type="primary" className="!border-[#9a2119] !bg-[#9a2119] !text-white hover:!border-[#7f1913] hover:!bg-[#7f1913] hover:!text-white" style={{ width: 140 }} title={isCancelledPaid(record) ? "This session was cancelled. Book a new session with this mentor." : "The session has ended. Book a new session with this mentor."} onClick={() => openNewSession(record)}>Book new session</Button>
         : null,
     },
   ];
@@ -399,12 +555,12 @@ export default function BookingTable() {
         {selected && (
           <div className="space-y-2">
             {(() => {
-              const liveStatus = meetingStatusAt(selected, now);
-              const isExpired = liveStatus === "Expired" || liveStatus === "Schedule invalid";
+              const phase = sessionPhaseAt(selected, now);
+              const isExpired = phase === "completed" || phase === "invalid";
               return (
             <>
-            {liveStatus === "Expired" && <Alert type="error" showIcon message="This booking time has expired. The meeting link must be sent before the session start time." />}
-            {liveStatus === "Schedule invalid" && <Alert type="error" showIcon message="This booking has an invalid date or start time, so the meeting link cannot be sent." />}
+            {phase === "completed" && <Alert type="error" showIcon message="This session has ended. A meeting link can only be sent before the session ends. Use “Book new session” instead." />}
+            {phase === "invalid" && <Alert type="error" showIcon message="This booking has an invalid date or start time, so the meeting link cannot be sent." />}
             <p><b>User:</b> {selected.user}</p>
             <p><b>Member:</b> {selected.member}</p>
             <p><b>Date:</b> {selected.date}</p>
@@ -424,6 +580,10 @@ export default function BookingTable() {
               <label htmlFor="mentor-meeting-url" className="block text-sm font-semibold text-slate-700">Meeting URL</label>
               {isExpired ? null : (
               <>
+              <Button type="primary" loading={creatingMeet} onClick={handleCreateGoogleMeet} className="!bg-[#9a2119]">
+                Create Google Meet link
+              </Button>
+              <p className="m-0 text-xs text-slate-500">Creates a Google Meet link on the CareerMap Google account and emails it to the student and mentor. Or paste a link below.</p>
               <Input
                 id="mentor-meeting-url"
                 type="text"
@@ -451,51 +611,112 @@ export default function BookingTable() {
       </Modal>
 
       <Modal open={rescheduleOpen} title="Reschedule booking" onCancel={() => setRescheduleOpen(false)} footer={<div className="flex justify-end gap-2"><Button onClick={() => setRescheduleOpen(false)}>Cancel</Button><Button type="primary" loading={savingChange} disabled={!rescheduleDate || !rescheduleStartTime || !rescheduleEndTime || !rescheduleEndTime.isAfter(rescheduleStartTime)} onClick={handleReschedule} style={{ backgroundColor: "#9a2119", borderColor: "#9a2119", color: "#fff", opacity: 1, visibility: "visible", minWidth: 170 }}>Confirm reschedule</Button></div>}>
-        <p>Choose today or any future date, then choose a start and end time.</p>
+        <p className="mb-2">Choose today or any future date, then a start and end time. Only times that have already passed are disabled.</p>
+        {selected && <p className="mb-4 text-sm"><b>Current session:</b> {selected.date} · {selected.time}</p>}
+        <label htmlFor="reschedule-date" className="block text-sm font-semibold text-slate-700 mb-1">Date</label>
         <DatePicker
+          id="reschedule-date"
           className="w-full mb-4"
           placeholder="Select date"
           value={rescheduleDate}
           onChange={(value) => { setRescheduleDate(value); setRescheduleStartTime(null); setRescheduleEndTime(null); }}
           disabledDate={(date) => !date || date.isBefore(dayjs().startOf("day"), "day")}
         />
-        <TimePicker
-          popupClassName="reschedule-time-picker-popup"
-          className="w-full"
-          value={rescheduleStartTime}
-          onChange={(value) => { setRescheduleStartTime(value); setRescheduleEndTime(null); }}
-          placeholder="Start time"
-          format="HH:mm"
-          minuteStep={5}
-          disabled={!rescheduleDate}
-          disabledTime={(value) => {
-            const now = dayjs();
-            const isToday = rescheduleDate?.isSame(now, "day");
-            return {
-              disabledHours: () => isToday ? Array.from({ length: now.hour() }, (_, hour) => hour) : [],
-              disabledMinutes: (hour) => isToday && hour === now.hour() ? Array.from({ length: Math.floor(now.minute() / 5) * 5 }, (_, index) => index * 5) : [],
-              disabledSeconds: () => [],
-            };
-          }}
-        />
-        <TimePicker
-          popupClassName="reschedule-time-picker-popup"
-          className="w-full mt-3"
-          placeholder="End time"
-          value={rescheduleEndTime}
-          onChange={setRescheduleEndTime}
-          format="HH:mm"
-          minuteStep={5}
-          disabled={!rescheduleStartTime}
-          disabledTime={() => ({
-            disabledHours: () => rescheduleStartTime ? Array.from({ length: rescheduleStartTime.hour() }, (_, hour) => hour) : [],
-            disabledMinutes: (hour) => rescheduleStartTime && hour === rescheduleStartTime.hour()
-              ? Array.from({ length: Math.floor(rescheduleStartTime.minute() / 5) + 1 }, (_, index) => index * 5)
-              : [],
-          })}
-        />
-        <AntInput className="mt-3" type="text" value={rescheduleMeetingUrl} onChange={(event) => setRescheduleMeetingUrl(event.target.value)} placeholder="Meeting URL (optional, Zoom, Google Meet, Teams, etc.)" />
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label htmlFor="reschedule-start" className="block text-sm font-semibold text-slate-700 mb-1">Start time</label>
+            <TimePicker
+              id="reschedule-start"
+              popupClassName="reschedule-time-picker-popup"
+              className="w-full"
+              value={rescheduleStartTime}
+              onChange={(value) => { setRescheduleStartTime(value); setRescheduleEndTime(suggestedEnd(value)); }}
+              placeholder="Start time"
+              format="HH:mm"
+              disabled={!rescheduleDate}
+              disabledTime={() => startTimeLimits(rescheduleDate)}
+            />
+          </div>
+          <div>
+            <label htmlFor="reschedule-end" className="block text-sm font-semibold text-slate-700 mb-1">End time</label>
+            <TimePicker
+              id="reschedule-end"
+              popupClassName="reschedule-time-picker-popup"
+              className="w-full"
+              placeholder="End time"
+              value={rescheduleEndTime}
+              onChange={setRescheduleEndTime}
+              format="HH:mm"
+              disabled={!rescheduleStartTime}
+              disabledTime={() => endTimeLimits(rescheduleStartTime)}
+            />
+          </div>
+        </div>
+        {rescheduleDate && rescheduleStartTime && rescheduleEndTime && rescheduleEndTime.isAfter(rescheduleStartTime) && (
+          <p className="mt-3 mb-0 text-sm"><b>New session:</b> {formatPickedSession(rescheduleDate, rescheduleStartTime, rescheduleEndTime)}</p>
+        )}
+        <div className="mt-4 rounded-md border border-slate-200 bg-slate-50 p-3 text-sm">
+          <b>Meeting link:</b>{" "}
+          <span className="break-all">{selected?.meetingUrl || "No link yet. A Google Meet link will be created."}</span>
+          <p className="m-0 mt-1 text-xs text-slate-500">The meeting link does not change. It is emailed again, as a Join meeting button, to the student and the mentor with the new time.</p>
+        </div>
       </Modal>
+
+      <Modal open={newSessionOpen} title="Book new session" onCancel={() => setNewSessionOpen(false)} footer={<div className="flex justify-end gap-2"><Button onClick={() => setNewSessionOpen(false)}>Cancel</Button><Button type="primary" loading={savingChange} disabled={!newSessionDate || !newSessionStart || !newSessionEnd || !newSessionEnd.isAfter(newSessionStart)} onClick={handleCreateNewSession} style={{ backgroundColor: "#9a2119", borderColor: "#9a2119", color: "#fff", opacity: 1, visibility: "visible", minWidth: 170 }}>Book & email link</Button></div>}>
+        <p>
+          {isCancelledPaid(selected || {})
+            ? <>This session was cancelled. Choose a new date and time to book it again with <b>{selected?.member}</b>.</>
+            : <>This session has ended. Choose a date and time for a new, free session with <b>{selected?.member}</b>.</>}{" "}
+          This same booking row is updated with the new time (no new row is added, and the old time is shown under Previous Session). A new Google Meet link is created and emailed to the student and the mentor.
+        </p>
+        <p className="mb-2 text-sm"><b>Student:</b> {selected?.user}{selected?.userEmail ? ` (${selected.userEmail})` : ""}</p>
+        <p className="mb-4 text-sm"><b>Current session:</b> {selected?.date} · {selected?.time}</p>
+        <label htmlFor="new-session-date" className="block text-sm font-semibold text-slate-700 mb-1">Date</label>
+        <DatePicker
+          id="new-session-date"
+          className="w-full mb-4"
+          placeholder="Select date"
+          value={newSessionDate}
+          onChange={(value) => { setNewSessionDate(value); setNewSessionStart(null); setNewSessionEnd(null); }}
+          disabledDate={(date) => !date || date.isBefore(dayjs().startOf("day"), "day")}
+        />
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label htmlFor="new-session-start" className="block text-sm font-semibold text-slate-700 mb-1">Start time</label>
+            <TimePicker
+              id="new-session-start"
+              popupClassName="reschedule-time-picker-popup"
+              className="w-full"
+              value={newSessionStart}
+              onChange={(value) => { setNewSessionStart(value); setNewSessionEnd(suggestedEnd(value)); }}
+              placeholder="Start time"
+              format="HH:mm"
+              disabled={!newSessionDate}
+              disabledTime={() => startTimeLimits(newSessionDate)}
+            />
+          </div>
+          <div>
+            <label htmlFor="new-session-end" className="block text-sm font-semibold text-slate-700 mb-1">End time</label>
+            <TimePicker
+              id="new-session-end"
+              popupClassName="reschedule-time-picker-popup"
+              className="w-full"
+              placeholder="End time"
+              value={newSessionEnd}
+              onChange={setNewSessionEnd}
+              format="HH:mm"
+              disabled={!newSessionStart}
+              disabledTime={() => endTimeLimits(newSessionStart)}
+            />
+          </div>
+        </div>
+        {newSessionDate && newSessionStart && newSessionEnd && newSessionEnd.isAfter(newSessionStart) && (
+          <p className="mt-3 mb-0 text-sm"><b>New session:</b> {formatPickedSession(newSessionDate, newSessionStart, newSessionEnd)}</p>
+        )}
+        <p className="mt-3 mb-0 text-xs text-slate-500">The end time is filled in as start + 45 minutes; you can change it.</p>
+      </Modal>
+
+      <ReceiptModal target={receiptTarget} onClose={() => setReceiptTarget(null)} />
     </div>
   );
 }

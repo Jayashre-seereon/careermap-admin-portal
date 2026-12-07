@@ -264,7 +264,12 @@ export default function CareerClusterPage() {
     setModalWeights(weightsMap);
 
     form.resetFields();
-    form.setFieldsValue(record);
+    form.setFieldsValue({
+      name: record.name,
+      code: record.code,
+      hollandCode: record.hollandCode || "",
+      description: record.description || "",
+    });
     setIsModalOpen(true);
   };
 
@@ -507,12 +512,12 @@ export default function CareerClusterPage() {
       width: 130,
       render: (_, record) => (
         <div className="flex items-center justify-end gap-1.5">
-          <Tooltip title="View / Inspect Weights">
+          <Tooltip title="View Cluster">
             <Button
               type="text"
               size="small"
               icon={<EyeOutlined />}
-              onClick={() => handleOpenWeights(record)}
+              onClick={() => handleOpenView(record)}
               className="text-[#9a2119] hover:bg-rose-50"
             />
           </Tooltip>
@@ -562,7 +567,7 @@ export default function CareerClusterPage() {
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
-          {/* Seed Default 18 Clusters */}
+          {/* Seed Default 18 Clusters (hidden for now)
           <Popconfirm
             title="Load Standard 18 Career Clusters?"
             description="Are you sure you want to load/sync the standard 18 career clusters from the benchmark dataset? All 21 facet weights will be initialized."
@@ -581,6 +586,7 @@ export default function CareerClusterPage() {
               ⚡ Load Default 18 Clusters
             </Button>
           </Popconfirm>
+          */}
 
         
         </div>
@@ -659,21 +665,21 @@ export default function CareerClusterPage() {
           </div>
         }
         footer={
-          modalMode === "view" ? (
-            <Button
-              onClick={handleCloseModal}
-              style={{ background: "#9a2119", color: "white" }}
-            >
-              Close
-            </Button>
-          ) : (
-            <div className="flex justify-between items-center w-full">
-              <div className="text-xs text-gray-500">
-                Active Weights:{" "}
-                <strong>
-                  {Object.values(modalWeights).filter((w) => w > 0).length} / 21
-                </strong>
-              </div>
+          <div className="flex justify-between items-center w-full">
+            <div className="text-xs text-gray-500">
+              Active Weights:{" "}
+              <strong>
+                {Object.values(modalWeights).filter((w) => w > 0).length} / 21
+              </strong>
+            </div>
+            {modalMode === "view" ? (
+              <Button
+                onClick={handleCloseModal}
+                style={{ background: "#9a2119", borderColor: "#9a2119", color: "white" }}
+              >
+                Close
+              </Button>
+            ) : (
               <div className="flex gap-2">
                 <Button onClick={handleCloseModal}>Cancel</Button>
                 <Button
@@ -685,8 +691,8 @@ export default function CareerClusterPage() {
                   {modalMode === "edit" ? "Save Changes" : "Create Cluster"}
                 </Button>
               </div>
-            </div>
-          )
+            )}
+          </div>
         }
         width={780}
         destroyOnClose
@@ -798,25 +804,25 @@ export default function CareerClusterPage() {
                     <div className="text-xs text-gray-600">
                       <strong>Weight Calibration (0 to 3):</strong> 0 = None | 1 = Low | 2 = Medium | 3 = High Benchmark
                     </div>
-                    {modalMode !== "view" && (
-                      <div className="flex items-center gap-1.5">
-                        <Button
-                          size="small"
-                          onClick={() => handleSetAllModalWeights(0)}
-                          icon={<ClearOutlined />}
-                          className="text-xs"
-                        >
-                          Clear All (0)
-                        </Button>
-                        <Button
-                          size="small"
-                          onClick={() => handleSetAllModalWeights(1)}
-                          className="text-xs"
-                        >
-                          Set All (1)
-                        </Button>
-                      </div>
-                    )}
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        size="small"
+                        disabled={modalMode === "view"}
+                        onClick={() => handleSetAllModalWeights(0)}
+                        icon={<ClearOutlined />}
+                        className="text-xs"
+                      >
+                        Clear All (0)
+                      </Button>
+                      <Button
+                        size="small"
+                        disabled={modalMode === "view"}
+                        onClick={() => handleSetAllModalWeights(1)}
+                        className="text-xs"
+                      >
+                        Set All (1)
+                      </Button>
+                    </div>
                   </div>
 
                   {/* 4 Facet Groups */}
@@ -837,30 +843,30 @@ export default function CareerClusterPage() {
                             </h4>
                           </div>
 
-                          {modalMode !== "view" && (
-                            <div className="flex items-center gap-1">
-                              <Button
-                                size="small"
-                                type="text"
-                                onClick={() =>
-                                  handleSetGroupModalWeights(group.sectionCode, 0)
-                                }
-                                className="text-[11px] text-gray-500 hover:text-red-600"
-                              >
-                                Clear
-                              </Button>
-                              <Button
-                                size="small"
-                                type="text"
-                                onClick={() =>
-                                  handleSetGroupModalWeights(group.sectionCode, 3)
-                                }
-                                className="text-[11px] text-gray-500 hover:text-blue-600"
-                              >
-                                Max (3)
-                              </Button>
-                            </div>
-                          )}
+                          <div className="flex items-center gap-1">
+                            <Button
+                              size="small"
+                              type="text"
+                              disabled={modalMode === "view"}
+                              onClick={() =>
+                                handleSetGroupModalWeights(group.sectionCode, 0)
+                              }
+                              className="text-[11px] text-gray-500 hover:text-red-600"
+                            >
+                              Clear
+                            </Button>
+                            <Button
+                              size="small"
+                              type="text"
+                              disabled={modalMode === "view"}
+                              onClick={() =>
+                                handleSetGroupModalWeights(group.sectionCode, 3)
+                              }
+                              className="text-[11px] text-gray-500 hover:text-blue-600"
+                            >
+                              Max (3)
+                            </Button>
+                          </div>
                         </div>
 
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">

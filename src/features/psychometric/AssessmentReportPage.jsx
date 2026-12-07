@@ -539,29 +539,52 @@ const bandLabelFor = (arr, facet, fallback = "Moderate") => {
 
   const rawTop5 = report.careerClusters?.top5 || rawData.top5Clusters || rawData.clusterRecommendations || [];
 
+  // Cluster text (why it fits, pathway, careers) is looked up by the cluster's OWN code or name, never by
+  // its position: a positional fallback showed another cluster's careers (e.g. Agriculture with Business careers).
   const clusterMap = (CLUSTERS || []).reduce((acc, c) => {
-    acc[c.cluster_id] = c;
-    acc[c.code] = c;
-    acc[c.name] = c;
+    [c.cluster_id, c.code, c.name, c.mastersheet_name].forEach((key) => {
+      if (key) acc[String(key).trim().toUpperCase()] = c;
+    });
     return acc;
   }, {});
+  const findClusterMeta = (...keys) =>
+    keys.map((key) => (key ? clusterMap[String(key).trim().toUpperCase()] : null)).find(Boolean) || {};
 
-  const top5Clusters = rawTop5.length >= 5
-    ? rawTop5.slice(0, 5).map((item, idx) => {
-        const code = item.code || item.cluster_id || item.clusterId || defaultTop5[idx].code;
-        const meta = clusterMap[code] || clusterMap[item.name || item.cluster || item.clusterName] || CLUSTERS[idx % CLUSTERS.length] || {};
-        return {
-          rank: idx + 1,
-          code,
-          name: (item.name || item.cluster || item.clusterName || meta.name || defaultTop5[idx].name).toUpperCase(),
-          matchPercentage: item.matchPercentage ?? item.matchPercent ?? item.match ?? defaultTop5[idx].matchPercentage,
-          description: item.description || meta.description || defaultTop5[idx].description,
-          why_fit: meta.why_fit || defaultTop5[idx].why_fit,
-          streams_and_pathways_india: meta.streams_and_pathways_india || defaultTop5[idx].streams_and_pathways_india,
-          careers: meta.careers && meta.careers.length > 0 ? meta.careers.slice(0, 10) : defaultTop5[idx].careers,
-        };
-      })
-    : defaultTop5;
+  // Real results never borrow the sample clusters; a missing cluster renders as "Not available".
+  const emptyCluster = (rank) => ({
+    rank,
+    code: "NA",
+    name: "NOT AVAILABLE",
+    matchPercentage: 0,
+    description: "Cluster recommendation not available for this report.",
+    why_fit: "",
+    streams_and_pathways_india: "",
+    careers: [],
+  });
+
+  const mapClusterItem = (item, idx) => {
+    const name = item.name || item.cluster || item.clusterName;
+    const code = item.code || item.cluster_id || null;
+    const meta = findClusterMeta(code, name);
+    // The careers the backend saved for this cluster come first, then this cluster's own list.
+    const careers = Array.isArray(item.careers) && item.careers.length > 0 ? item.careers : meta.careers || [];
+    return {
+      rank: idx + 1,
+      code: code || meta.cluster_id || "NA",
+      name: String(name || meta.name || "Not available").toUpperCase(),
+      matchPercentage: item.matchPercentage ?? item.matchPercent ?? item.match ?? 0,
+      description: item.description || meta.description || "",
+      why_fit: item.why_fit || meta.why_fit || "",
+      streams_and_pathways_india: item.streams_and_pathways_india || meta.streams_and_pathways_india || "",
+      careers: careers.slice(0, 10),
+    };
+  };
+
+  const top5Clusters = rawTop5.length > 0
+    ? Array.from({ length: 5 }, (_, idx) => (rawTop5[idx] ? mapClusterItem(rawTop5[idx], idx) : emptyCluster(idx + 1)))
+    : isDemo
+      ? defaultTop5
+      : [1, 2, 3, 4, 5].map(emptyCluster);
 
   const topCluster = top5Clusters[0];
 

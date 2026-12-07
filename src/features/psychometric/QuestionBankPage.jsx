@@ -63,9 +63,15 @@ import {
 import { validationRules } from "../../utils/formValidation";
 import { getSerialNumber } from "../../utils/slNo";
 import BulkQuestionModal from "./BulkQuestionModal";
+import { DONT_KNOW_LABEL } from "./attemptAnswers";
 
 const { TextArea } = Input;
 const { Option, OptGroup } = Select;
+
+// Students see an extra "I Don't Know" choice on every aptitude MCQ. It is not stored as an
+// option: picking it saves the answer with no option, so it always scores 0.
+const isAptitudeCode = (code) => ["aptitude", "aptitudes"].includes(String(code || "").toLowerCase().trim());
+const DONT_KNOW_HINT = "Added automatically for students on every aptitude question. Always scores 0; cannot be marked correct.";
 
 export default function QuestionBankPage() {
   const { assessmentId, sectionId: routeSectionId } = useParams();
@@ -118,6 +124,11 @@ export default function QuestionBankPage() {
     if (!currentSec) return ALL_FACETS;
     return getFacetsForSection(currentSec.code);
   }, [watchedSectionId, sections]);
+
+  const isAptitudeForm = useMemo(
+    () => isAptitudeCode(sections.find((s) => String(s.id) === String(watchedSectionId))?.code),
+    [watchedSectionId, sections]
+  );
 
   // MCQ Options State in Modal (0-indexed options matching backend)
   const [mcqOptions, setMcqOptions] = useState([
@@ -631,6 +642,13 @@ export default function QuestionBankPage() {
                       {opt.optionText || `Option ${i + 1}`}
                     </span>
                   ))}
+                  {isAptitudeCode(sectionInfo?.code || record.section?.code || record.sectionCode) && (
+                    <Tooltip title={DONT_KNOW_HINT}>
+                      <span className="text-[11px] px-2 py-0.5 rounded-full border border-dashed border-amber-300 bg-amber-50 text-amber-800 italic">
+                        {DONT_KNOW_LABEL}
+                      </span>
+                    </Tooltip>
+                  )}
                 </div>
               ) : (
                 <span className="text-[11px] text-gray-500 bg-gray-50 border border-gray-200 px-2 py-0.5 rounded">
@@ -790,7 +808,7 @@ export default function QuestionBankPage() {
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
-          {/* Seed Default 163 Questions */}
+          {/* Seed Default 163 Questions (hidden for now)
           <Popconfirm
             title="Load Default 163 Questions?"
             description="This will seed/sync the standard 163 questions across all 6 sections (Interest, Personality, Learning Styles, Values, Goal Orientation, and Aptitude). Proceed?"
@@ -809,6 +827,7 @@ export default function QuestionBankPage() {
               ⚡ Load Default 163 Questions
             </Button>
           </Popconfirm>
+          */}
 
          
         </div>
@@ -1201,6 +1220,19 @@ export default function QuestionBankPage() {
                     )}
                   </div>
                 ))}
+
+                {/* Fixed, read-only: shown to students on every aptitude MCQ, never stored */}
+                {isAptitudeForm && (
+                  <Tooltip title={DONT_KNOW_HINT}>
+                    <div className="flex items-center gap-2.5 p-2 rounded-lg border border-dashed border-amber-300 bg-amber-50/60">
+                      <input type="radio" disabled className="w-4 h-4 cursor-not-allowed" />
+                      <span className="font-mono text-xs font-bold text-amber-600 w-6 text-center">
+                        <QuestionCircleOutlined />
+                      </span>
+                      <Input value={DONT_KNOW_LABEL} disabled className="rounded-md flex-1 italic" />
+                    </div>
+                  </Tooltip>
+                )}
               </div>
             </div>
           )}
