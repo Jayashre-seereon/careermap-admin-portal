@@ -99,8 +99,11 @@ const handleAdd = async (values) => {
       message.success("Permission deleted successfully");
     } else {
       console.error(failed.map((r) => r.reason));
+      // Show the server's reason when it refused (e.g. the role has access
+      // beyond the staff member's own).
+      const reason = failed.find((r) => r.reason?.response?.data?.message)?.reason?.response?.data?.message;
       message.error(
-        `${failed.length} of ${results.length} permission entries could not be deleted. Please retry.`
+        reason || `${failed.length} of ${results.length} permission entries could not be deleted. Please retry.`
       );
     }
   } catch (err) {

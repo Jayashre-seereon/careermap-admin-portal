@@ -1,7 +1,6 @@
 import React from "react";
-import { Button, Input, Popconfirm, Space, Table, Tag } from "antd";
+import { Button, Input, Space, Table, Tag } from "antd";
 import {
-  DeleteOutlined,
   EditOutlined,
   EyeOutlined,
   ReloadOutlined,
@@ -9,6 +8,8 @@ import {
 } from "@ant-design/icons";
 import useTablePagination from "../../utils/useTablePagination";
 import { getSerialNumber } from "../../utils/slNo";
+import GuardedDeleteButton from "../../components/ui/GuardedDeleteButton";
+import { expandModules, useCanManage } from "../../utils/moduleAccess";
 
 function PermissionTable({
   data,
@@ -23,6 +24,7 @@ function PermissionTable({
 }) {
   const getRoleName = (roleId) =>
     roles.find((role) => role.id === roleId)?.name || "-";
+  const canManage = useCanManage();
 
   const { pagination, tableProps } = useTablePagination(Array.isArray(data) ? data.length : 0);
   const columns = [
@@ -65,12 +67,11 @@ function PermissionTable({
             icon={<EditOutlined />}
             onClick={() => onEdit(record)}
           />
-          <Popconfirm
-            title="Are you sure you want to delete this permission?"
+          <GuardedDeleteButton
+            allowed={canManage(expandModules(record.modules || []))}
+            confirmTitle="Are you sure you want to delete this permission?"
             onConfirm={() => onDelete(record)}
-          >
-            <Button danger icon={<DeleteOutlined />} />
-          </Popconfirm>
+          />
         </Space>
       ),
     },

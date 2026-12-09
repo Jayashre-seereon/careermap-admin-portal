@@ -1,10 +1,32 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Form, Input, Select, Button, Switch, message } from "antd";
 import { validationRules } from "../../utils/formValidation";
+import { getRoleModules, useGrantableModules } from "../../utils/moduleAccess";
 
 function StaffForm({ roles = [], onSubmit, initialValues, disabled, mode }) {
   const [form] = Form.useForm();
   const [submitting, setSubmitting] = useState(false);
+
+  // Everyone sees every role. Admins can assign any; staff only roles whose
+  // modules they all have themselves - the rest are greyed out. The staff
+  // member's current role stays selectable when editing.
+  const grantable = useGrantableModules();
+  const roleOptions = useMemo(
+    () =>
+      roles.map((role) => {
+        const allowed =
+          !grantable ||
+          role.id === initialValues?.roleId ||
+          getRoleModules(role).every((m) => grantable.includes(m));
+        return {
+          label: role.name,
+          value: role.id,
+          disabled: !allowed,
+          title: allowed ? undefined : "This role has access you don't have yourself.",
+        };
+      }),
+    [roles, grantable, initialValues?.roleId]
+  );
 
   useEffect(() => {
     if (initialValues) {
@@ -89,7 +111,7 @@ function StaffForm({ roles = [], onSubmit, initialValues, disabled, mode }) {
           <Select
             placeholder="Select role"
             disabled={disabled}
-            options={roles.map((role) => ({ label: role.name, value: role.id }))}
+            options={roleOptions}
           />
         </Form.Item>
 

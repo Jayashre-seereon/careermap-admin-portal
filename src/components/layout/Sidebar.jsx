@@ -18,6 +18,8 @@ export default function Sidebar({
   const currentUser = useSessionStore((state) => state.user);
   const hasPermission = useSessionStore((state) => state.hasPermission);
   const loginType = useSessionStore((state) => state.loginType);
+  // Subscribed so the menu re-renders as soon as the staff's permissions change.
+  useSessionStore((state) => state.permissions);
   const [openAccordions, setOpenAccordions] = useState({
     "Email & Notification": true,
     "Psychometric Assessments": true,
@@ -180,7 +182,7 @@ const visibleSections = navSections
                     <span className="flex h-6 w-6 items-center justify-center">
                       <Icon size={15} />
                     </span>
-                    {!collapsed && <span>{item.name}</span>}
+                    {!collapsed && <span className="text-left leading-snug">{item.name}</span>}
                   </button>
                 );
               })}

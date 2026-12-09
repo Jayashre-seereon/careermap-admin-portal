@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { LEGACY_MODULES } from "../components/layout/navSections";
 
 const ACCESS_TOKEN_KEY = "access_token";
 const INSTITUTE_ACCESS_TOKEN_KEY = "institute_access_token";
@@ -167,6 +168,21 @@ export const useSessionStore = create((set, get) => ({
     });
   },
 
+  // Replace the staff's role + permissions (used to apply changes made by an
+  // admin while the staff is logged in). No-op when nothing changed.
+  setAccess: ({ role = null, permissions = [] }) => {
+    set((state) => {
+      if (
+        JSON.stringify(state.role) === JSON.stringify(role) &&
+        JSON.stringify(state.permissions) === JSON.stringify(permissions)
+      ) {
+        return {};
+      }
+      setStoredSession({ ...state, role, permissions });
+      return { role, permissions };
+    });
+  },
+
   // loginType === "admin" always passes (admins bypass module-level checks).
   // loginType === "staff" checks the staff's permissions array for that module + action.
  hasPermission: (moduleName, action = "canView") => {
@@ -178,19 +194,11 @@ export const useSessionStore = create((set, get) => ({
     (p) => p.module === moduleName
   );
 
-  // Plans and Quiz are separate modules; until they are granted explicitly,
-  // fall back to the legacy shared "PlansQuiz" module.
-  if (!permission && (moduleName === "Plans" || moduleName === "Quiz")) {
-    permission = permissions?.find((p) => p.module === "PlansQuiz");
-  }
-
-  // "Assessment" also accepts the legacy per-page module names that older
-  // permission records may still carry.
-  if (moduleName === "Assessment" && !permission?.[action]) {
+  // Older permission records may still carry a legacy module name
+  // (e.g. "PlansQuiz", "Assessment", "Sections") that maps to this sidebar module.
+  if (!permission?.[action]) {
     const legacy = permissions?.find(
-      (p) =>
-        ["Sections", "Questions", "Career Clusters", "Student Attempts"].includes(p.module) &&
-        p?.[action]
+      (p) => LEGACY_MODULES[p.module]?.includes(moduleName) && p?.[action]
     );
     if (legacy) permission = legacy;
   }

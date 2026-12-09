@@ -3,6 +3,7 @@ import Sidebar from "./Sidebar";
 import Header from "./Header";
 import { Outlet, useLocation } from "react-router-dom";
 import { navSections } from "./navSections";
+import useLivePermissions from "../../hooks/useLivePermissions";
 
 const pageNameMap = {
   "/dashboard": "Dashboard",
@@ -169,6 +170,7 @@ const DashBoardlayout = () => {
     const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
     const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
     const activePage = getActivePage(location.pathname);
+    useLivePermissions();
 
   return (
    <div className="flex h-screen bg-[#f9fafd] overflow-hidden font-body">

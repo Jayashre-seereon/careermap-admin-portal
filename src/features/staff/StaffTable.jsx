@@ -1,9 +1,10 @@
 import React from "react";
-import { Button, Input, Popconfirm, Select, Space, Table } from "antd";
+import { Button, Input, Select, Space, Table } from "antd";
 import { getSerialNumber } from "../../utils/slNo";
 import useTablePagination from "../../utils/useTablePagination";
+import GuardedDeleteButton from "../../components/ui/GuardedDeleteButton";
+import { getRoleModules, useCanManage } from "../../utils/moduleAccess";
 import {
-  DeleteOutlined,
   EditOutlined,
   EyeOutlined,
   ReloadOutlined,
@@ -26,6 +27,7 @@ function StaffTable({
   const { pagination, tableProps } = useTablePagination(Array.isArray(data) ? data.length : 0);
 
   const getRoleName = (roleId) => roles.find((role) => role.id === roleId)?.name || "-";
+  const canManage = useCanManage();
 
   const columns = [
     {
@@ -57,12 +59,11 @@ function StaffTable({
             icon={<EditOutlined />}
             onClick={() => onEdit(record)}
           />
-          <Popconfirm
-            title="Are you sure you want to delete this staff member?"
+          <GuardedDeleteButton
+            allowed={canManage(getRoleModules(roles.find((role) => role.id === record.roleId) || record.role))}
+            confirmTitle="Are you sure you want to delete this staff member?"
             onConfirm={() => onDelete(record)}
-          >
-            <Button danger icon={<DeleteOutlined />} />
-          </Popconfirm>
+          />
         </Space>
       ),
     },

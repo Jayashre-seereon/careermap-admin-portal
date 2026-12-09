@@ -45,6 +45,12 @@ export const getStaffs = async () => {
   return res.data;
 };
 
+// Logged-in staff's current role + permissions (live, from the DB).
+export const getMyStaff = async () => {
+  const res = await api.get("/api/staff/me");
+  return res.data;
+};
+
 export const getStaffById = async (id) => {
   const res = await api.get(`/api/staff/${id}`);
   return res.data;
