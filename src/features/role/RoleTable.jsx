@@ -1,15 +1,17 @@
 import React, { useState } from "react";
-import { Button, Input, Popconfirm, Table } from "antd";
+import { Button, Input, Table } from "antd";
 import {
-  DeleteOutlined,
   EditOutlined,
   EyeOutlined,
   ReloadOutlined,
   SearchOutlined,
 } from "@ant-design/icons";
 import { getSerialNumber } from "../../utils/slNo";
+import GuardedDeleteButton from "../../components/ui/GuardedDeleteButton";
+import { getRoleModules, useCanManage } from "../../utils/moduleAccess";
 
 function RoleTable({ data, loading, onAddClick, onView, onEdit, onDelete, search, onSearch }) {
+  const canManage = useCanManage();
   const [pagination, setPagination] = useState({ current: 1, pageSize: 10 });
   const rowCount = Array.isArray(data) ? data.length : 0;
   const lastPage = Math.max(1, Math.ceil(rowCount / pagination.pageSize));
@@ -50,12 +52,11 @@ function RoleTable({ data, loading, onAddClick, onView, onEdit, onDelete, search
           >
             <EditOutlined />
           </Button>
-          <Popconfirm
-            title="Are you sure you want to delete this role?"
+          <GuardedDeleteButton
+            allowed={canManage(getRoleModules(record))}
+            confirmTitle="Are you sure you want to delete this role?"
             onConfirm={() => onDelete(record)}
-          >
-            <Button danger icon={<DeleteOutlined />} />
-          </Popconfirm>
+          />
         </div>
       ),
     },

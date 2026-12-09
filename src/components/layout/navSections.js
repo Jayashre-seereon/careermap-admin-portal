@@ -32,6 +32,18 @@ import {
 
 } from "lucide-react";
 
+// Old permission module names that existing roles may still have saved,
+// mapped to the current sidebar module names they grant.
+export const LEGACY_MODULES = {
+  PlansQuiz: ["Plans", "Quiz"],
+  Assessment: ["Assessments", "Sections", "Questions", "Career Clusters", "Student Attempts"],
+  "Psychometric Assessments": ["Assessments"],
+  "Psychometric Sections": ["Sections"],
+  "Psychometric Questions": ["Questions"],
+  "Psychometric Career Clusters": ["Career Clusters"],
+  "Psychometric Student Attempts": ["Student Attempts"],
+};
+
 export const navSections = [
   {
     label: "MAIN",
@@ -47,28 +59,24 @@ export const navSections = [
         name: "Modules",
         path: "/modules",
         module: "Modules",
-        adminOnly: true,
       },
        {
         icon: Users,
         name: "Roles",
         path: "/roles",
         module: "Roles",
-        adminOnly: true,
       },
       {
         icon: Key,
         name: "Permissions",
         path: "/permissions",
         module: "Permissions",
-        adminOnly: true,
       },
       {
         icon: Users,
         name: "Staff",
         path: "/staff",
         module: "Staff",
-        adminOnly: true,
       },
      
     ],
@@ -231,6 +239,7 @@ export const navSections = [
         icon: Mail,
         name: "User Messages",
         path: "/user-messages",
+        module: "User Messages",
       },
       
     ],
@@ -249,7 +258,7 @@ export const navSections = [
         icon: GraduationCap,
         name: "Psychometric Students",
         path: "/student-management",
-        module: "Institutes",
+        module: "Psychometric Students",
       },
       {
         icon: HelpCircle,
@@ -267,31 +276,31 @@ export const navSections = [
       icon: ClipboardList,
       name: "Assessments",
       path: "/admin/psychometric-assessments",
-      module: "Assessment",
+      module: "Assessments",
     },
     {
       icon: LayoutList,
       name: "Sections",
       path: "/admin/psychometric-sections",
-      module: "Assessment",
+      module: "Sections",
     },
     {
       icon: HelpCircle,
       name: "Questions",
       path: "/admin/psychometric-questions",
-      module: "Assessment",
+      module: "Questions",
     },
     {
       icon: Network,
       name: "Career Clusters",
       path: "/admin/psychometric-career-clusters",
-      module: "Assessment",
+      module: "Career Clusters",
     },
     {
       icon: Users,
       name: "Student Attempts",
       path: "/admin/psychometric-attempts",
-      module: "Assessment",
+      module: "Student Attempts",
     },
     // {
     //   icon: Layers,

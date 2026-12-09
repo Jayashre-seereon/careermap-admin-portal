@@ -214,7 +214,7 @@ export const router = createBrowserRouter([
           {
             path: "student-management",
             element: (
-              <PermissionRoute module="Institutes">
+              <PermissionRoute module="Psychometric Students">
                 <Student />
               </PermissionRoute>
             ),
@@ -254,9 +254,9 @@ export const router = createBrowserRouter([
           {
             path: "modules",
             element: (
-              <AdminOnly>
+              <PermissionRoute module="Modules">
                 <ModulePage />
-              </AdminOnly>
+              </PermissionRoute>
             ),
           },
           {
@@ -447,7 +447,7 @@ export const router = createBrowserRouter([
           {
             path: "assessment",
             element: (
-              <PermissionRoute module="Assessment">
+              <PermissionRoute module="Assessments">
                 <AssessmentPage />
               </PermissionRoute>
             ),
@@ -455,7 +455,7 @@ export const router = createBrowserRouter([
           {
             path: "admin/psychometric-assessments",
             element: (
-              <PermissionRoute module="Assessment">
+              <PermissionRoute module="Assessments">
                 <AssessmentPage />
               </PermissionRoute>
             ),
@@ -463,7 +463,7 @@ export const router = createBrowserRouter([
           {
             path: "admin/psychometric-assessments/:assessmentId/sections",
             element: (
-              <PermissionRoute module="Assessment">
+              <PermissionRoute module="Sections">
                 <SectionPage />
               </PermissionRoute>
             ),
@@ -471,7 +471,7 @@ export const router = createBrowserRouter([
           {
             path: "admin/psychometric-sections",
             element: (
-              <PermissionRoute module="Assessment">
+              <PermissionRoute module="Sections">
                 <SectionPage />
               </PermissionRoute>
             ),
@@ -479,7 +479,7 @@ export const router = createBrowserRouter([
           {
             path: "sections",
             element: (
-              <PermissionRoute module="Assessment">
+              <PermissionRoute module="Sections">
                 <SectionPage />
               </PermissionRoute>
             ),
@@ -487,7 +487,7 @@ export const router = createBrowserRouter([
           {
             path: "sections/:assessmentId",
             element: (
-              <PermissionRoute module="Assessment">
+              <PermissionRoute module="Sections">
                 <SectionPage />
               </PermissionRoute>
             ),
@@ -495,7 +495,7 @@ export const router = createBrowserRouter([
           {
             path: "admin/psychometric-assessments/:assessmentId/questions",
             element: (
-              <PermissionRoute module="Assessment">
+              <PermissionRoute module="Questions">
                 <QuestionBankPage />
               </PermissionRoute>
             ),
@@ -503,7 +503,7 @@ export const router = createBrowserRouter([
           {
             path: "admin/psychometric-sections/:sectionId/questions",
             element: (
-              <PermissionRoute module="Assessment">
+              <PermissionRoute module="Questions">
                 <QuestionBankPage />
               </PermissionRoute>
             ),
@@ -511,7 +511,7 @@ export const router = createBrowserRouter([
           {
             path: "admin/psychometric-questions",
             element: (
-              <PermissionRoute module="Assessment">
+              <PermissionRoute module="Questions">
                 <QuestionBankPage />
               </PermissionRoute>
             ),
@@ -519,7 +519,7 @@ export const router = createBrowserRouter([
           {
             path: "questions",
             element: (
-              <PermissionRoute module="Assessment">
+              <PermissionRoute module="Questions">
                 <QuestionBankPage />
               </PermissionRoute>
             ),
@@ -527,7 +527,7 @@ export const router = createBrowserRouter([
           {
             path: "admin/psychometric-career-clusters",
             element: (
-              <PermissionRoute module="Assessment">
+              <PermissionRoute module="Career Clusters">
                 <CareerClusterPage />
               </PermissionRoute>
             ),
@@ -535,7 +535,7 @@ export const router = createBrowserRouter([
           {
             path: "career-categories",
             element: (
-              <PermissionRoute module="Assessment">
+              <PermissionRoute module="Career Clusters">
                 <CareerClusterPage />
               </PermissionRoute>
             ),
@@ -543,7 +543,7 @@ export const router = createBrowserRouter([
           {
             path: "admin/psychometric-attempts",
             element: (
-              <PermissionRoute module="Assessment">
+              <PermissionRoute module="Student Attempts">
                 <StudentAttemptsPage />
               </PermissionRoute>
             ),
@@ -551,7 +551,7 @@ export const router = createBrowserRouter([
           {
             path: "admin/psychometric-attempts/:attemptId/report",
             element: (
-              <PermissionRoute module="Assessment">
+              <PermissionRoute module="Student Attempts">
                 <AssessmentReportPage />
               </PermissionRoute>
             ),
@@ -559,7 +559,7 @@ export const router = createBrowserRouter([
           {
             path: "admin/psychometric-report/:attemptId",
             element: (
-              <PermissionRoute module="Assessment">
+              <PermissionRoute module="Student Attempts">
                 <AssessmentReportPage />
               </PermissionRoute>
             ),
@@ -599,30 +599,34 @@ export const router = createBrowserRouter([
           {
             path: "staff",
             element: (
-              <AdminOnly>
+              <PermissionRoute module="Staff">
                 <Staff />
-              </AdminOnly>
+              </PermissionRoute>
             ),
           },
           {
             path: "roles",
             element: (
-              <AdminOnly>
+              <PermissionRoute module="Roles">
                 <RolePage />
-              </AdminOnly>
+              </PermissionRoute>
             ),
           },
           {
             path: "permissions",
             element: (
-              <AdminOnly>
+              <PermissionRoute module="Permissions">
                 <Permission />
-              </AdminOnly>
+              </PermissionRoute>
             ),
           },
           {
             path: "user-messages",
-            element: <AdminOnly><UserMessagesPage /></AdminOnly>,
+            element: (
+              <PermissionRoute module="User Messages">
+                <UserMessagesPage />
+              </PermissionRoute>
+            ),
           },
           {
             path: "newsletter",

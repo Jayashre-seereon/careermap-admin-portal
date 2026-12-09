@@ -3,27 +3,35 @@ import React from "react";
 import { Form, Select, Checkbox, Button, Tag } from "antd";
 import { validationRules } from "../../utils/formValidation";
 import { navSections } from "../../components/layout/navSections";
+import { toSidebarModules, useGrantableModules } from "../../utils/moduleAccess";
 
-// The module list is exactly the sidebar's modules (single source of truth).
-const MODULE_OPTIONS = Array.from(
-  new Set(
-    navSections
-      .flatMap((section) => section.items.map((item) => item.module))
-      .filter(Boolean)
-  )
-);
+// The module list is exactly the sidebar's modules, grouped under the same
+// section headings as the sidebar (single source of truth).
+const MODULE_GROUPS = navSections
+  .map((section) => ({
+    label: section.label,
+    modules: Array.from(new Set(section.items.map((item) => item.module).filter(Boolean))),
+  }))
+  .filter((group) => group.modules.length > 0);
 
-function PermissionForm({ roles = [], onSubmit, initialValues, disabled }) {
+function PermissionForm({ roles = [], onSubmit, initialValues: rawInitialValues, disabled }) {
   const [form] = Form.useForm();
   const selectedRoleId = Form.useWatch("roleId", form);
   const selectedRole = roles.find((role) => role.id === selectedRoleId);
 
-  // Sidebar modules, plus any module already saved on this record that is no
-  // longer in the sidebar (so old grants stay visible and can be unticked).
-  const moduleOptions = React.useMemo(() => {
-    const saved = Array.isArray(initialValues?.modules) ? initialValues.modules : [];
-    return [...MODULE_OPTIONS, ...saved.filter((m) => !MODULE_OPTIONS.includes(m))];
-  }, [initialValues]);
+  // Everyone sees every module. Admins can give all of them; staff only the ones
+  // they have themselves - the rest are greyed out. Modules already on the role
+  // that the staff member doesn't have stay ticked but locked (the backend keeps them).
+  const grantable = useGrantableModules();
+  const canGive = React.useCallback((m) => !grantable || grantable.includes(m), [grantable]);
+
+  // Only sidebar modules are shown and saved. Legacy names on older records are
+  // converted to the sidebar modules they grant (e.g. "PlansQuiz" -> Plans + Quiz);
+  // names with no sidebar page are dropped, so re-saving cleans the record.
+  const initialValues = React.useMemo(() => {
+    if (!rawInitialValues || !Array.isArray(rawInitialValues.modules)) return rawInitialValues;
+    return { ...rawInitialValues, modules: toSidebarModules(rawInitialValues.modules) };
+  }, [rawInitialValues]);
 
   React.useEffect(() => {
     if (initialValues) {
@@ -35,7 +43,11 @@ function PermissionForm({ roles = [], onSubmit, initialValues, disabled }) {
 
   const handleFinish = async (values) => {
     try {
-      await onSubmit(values);
+      // Staff only send the modules they can give; locked ones are kept by the backend.
+      const payload = grantable
+        ? { ...values, modules: (values.modules || []).filter(canGive) }
+        : values;
+      await onSubmit(payload);
       form.resetFields();
     } catch (err) {
       // keep values so the user can retry
@@ -71,6 +83,11 @@ function PermissionForm({ roles = [], onSubmit, initialValues, disabled }) {
         <Form.Item
           name="modules"
           label="Modules"
+          extra={
+            grantable
+              ? "Greyed-out modules are ones you don't have yourself, so you can't give or remove them."
+              : undefined
+          }
           className="md:col-span-2"
           rules={[
             {
@@ -83,12 +100,21 @@ function PermissionForm({ roles = [], onSubmit, initialValues, disabled }) {
         >
           <Checkbox.Group
             disabled={disabled}
-            className="grid max-h-96 grid-cols-2 gap-2 overflow-y-auto rounded-lg border p-4 sm:grid-cols-3"
+            className="flex max-h-96 w-full flex-col !flex-nowrap gap-4 overflow-y-auto overflow-x-hidden rounded-lg border p-4"
           >
-            {moduleOptions.map((item) => (
-              <Checkbox key={item} value={item}>
-                {item}
-              </Checkbox>
+            {MODULE_GROUPS.map((group) => (
+              <div key={group.label} className="w-full shrink-0">
+                <p className="mb-2 text-xs font-semibold tracking-widest text-slate-500">
+                  {group.label}
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  {group.modules.map((item) => (
+                    <Checkbox key={item} value={item} disabled={!canGive(item)}>
+                      {item}
+                    </Checkbox>
+                  ))}
+                </div>
+              </div>
             ))}
           </Checkbox.Group>
         </Form.Item>

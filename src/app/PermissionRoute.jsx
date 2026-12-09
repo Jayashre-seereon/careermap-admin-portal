@@ -7,13 +7,15 @@ export default function PermissionRoute({
   children,
 }) {
   const loginType = useSessionStore((state) => state.loginType);
-  const hasPermission = useSessionStore((state) => state.hasPermission);
+  // Selecting the result (not the function) re-renders this guard as soon as
+  // the staff's permissions change, e.g. after an admin edits their role.
+  const allowed = useSessionStore((state) => state.hasPermission(module, action));
 
   if (loginType === "admin") {
     return children;
   }
 
-  if (!hasPermission(module, action)) {
+  if (!allowed) {
     return <UnauthorizedPage />;
   }
 
