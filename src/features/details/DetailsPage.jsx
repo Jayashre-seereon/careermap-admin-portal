@@ -471,6 +471,49 @@ const getRecordTitle = (record) => {
 const getRecordDetailsLabel = (record) =>
   (record.sections || []).map((section) => SECTION_LABELS[section] || section).join(", ");
 
+// ── Search ────────────────────────────────────────────────────────────────────
+// Text as the search compares it: lower case, HTML tags dropped, spaces collapsed.
+const toSearchText = (value) =>
+  String(value ?? "")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+
+// The table's "Details Name" column.
+const getDetailsName = (record) =>
+  record.subcategoryName || record.secondCategoryName || record.categoryName || "";
+
+// How well a record matches the search, judged only on the columns the table shows (0 = no
+// match). An exact name or category comes first, then names that start with / contain the text,
+// then the other columns.
+const scoreDetailsMatch = (record, query, words) => {
+  const name = toSearchText(getDetailsName(record));
+  const hierarchy = [record.subcategoryName, record.secondCategoryName, record.categoryName, record.streamName].map(toSearchText);
+  const others = [getRecordTitle(record), getRecordDetailsLabel(record)].map(toSearchText);
+
+  if (name === query) return 100;
+  if (hierarchy.includes(query)) return 90;
+  if (name.startsWith(query)) return 80;
+  if (name.includes(query)) return 70;
+  if (hierarchy.some((value) => value.includes(query))) return 60;
+  if (others.some((value) => value.includes(query))) return 40;
+  // Several words (e.g. "career clusters butler"): each word somewhere in the row.
+  const row = [name, ...hierarchy, ...others].join(" ");
+  if (words.length > 1 && words.every((word) => row.includes(word))) return 30;
+  return 0;
+};
+
+// The career's own text (descriptions, specialization, important factors), which the table
+// doesn't show.
+const matchesDetailsContent = (record, query) =>
+  [
+    record.specialization,
+    record.importantFactor,
+    ...(record.descriptions || []).flatMap((item) => [item?.title, item?.description]),
+  ].some((value) => toSearchText(value).includes(query));
+
 export default function DetailsPage() {
   const [form] = Form.useForm();
   const [messageApi, contextHolder] = message.useMessage();
@@ -499,22 +542,24 @@ const [selectedSections, setSelectedSections] = useState([]);  const [draftsBySe
   const [examOptions, setExamOptions] = useState([]);
   const [institutionOptions, setInstitutionOptions] = useState([]);
 
+  // Newest first. A search lists only rows whose visible columns match, best matches first
+  // (equal matches stay newest first). A word found only inside a career's description used to
+  // list unrelated rows (e.g. "Hospitality" showed BBA / MBA first), so that text is searched only
+  // when no column matches.
   const filteredData = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    if (!query) return data;
-    return data.filter((item) => {
-      const haystack = [
-        item.streamName,
-        item.categoryName,
-        item.secondCategoryName,
-        item.subcategoryName,
-        getRecordTitle(item),
-        getRecordDetailsLabel(item),
-        item.specialization,
-        ...(item.descriptions || []).flatMap((d) => [d?.title, d?.description]),
-      ];
-      return haystack.some((v) => String(v ?? "").toLowerCase().includes(query));
-    });
+    const newestFirst = [...data].reverse();
+    const query = toSearchText(search);
+    if (!query) return newestFirst;
+
+    const words = query.split(" ");
+    const ranked = newestFirst
+      .map((record) => ({ record, score: scoreDetailsMatch(record, query, words) }))
+      .filter((entry) => entry.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .map((entry) => entry.record);
+    if (ranked.length > 0) return ranked;
+
+    return newestFirst.filter((record) => matchesDetailsContent(record, query));
   }, [data, search]);
 
   const loadDetails = async () => {

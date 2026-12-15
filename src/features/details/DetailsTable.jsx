@@ -29,6 +29,13 @@ export default function DetailsTable({
     pageSize: 10,
   });
 
+  // New search text -> back to page 1, where the best matches are (it used to stay on the page
+  // that was open, e.g. page 3).
+  const changeSearch = (value) => {
+    onSearch(value);
+    setPagination((prev) => ({ ...prev, current: 1 }));
+  };
+
   const columns = [
     {
       title: "SL",
@@ -121,12 +128,12 @@ export default function DetailsTable({
             placeholder="Search details..."
             prefix={<SearchOutlined className="text-[#9a2119]" />}
             value={search}
-            onChange={(event) => onSearch(event.target.value)}
+            onChange={(event) => changeSearch(event.target.value)}
             className="h-8 w-full rounded-md border-[#9a2119] sm:w-64"
           />
 
           <Button
-            onClick={() => onSearch("")}
+            onClick={() => changeSearch("")}
             style={{
               background: "#9a2119",
               borderColor: "#9a2119",
@@ -153,7 +160,7 @@ export default function DetailsTable({
 
       <Table
         columns={columns}
-        dataSource={Array.isArray(data) ? [...data].reverse() : []}
+        dataSource={Array.isArray(data) ? data : []}
         loading={loading}
         rowKey="id"
         pagination={{ ...pagination, showSizeChanger: true, pageSizeOptions: [10, 20, 50, 100] }}
