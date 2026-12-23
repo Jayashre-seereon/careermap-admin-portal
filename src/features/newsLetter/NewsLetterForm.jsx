@@ -76,7 +76,7 @@ export default function NewsletterForm({ onSubmit, initialValues, disabled }) {
         <Form.Item
           name="url"
           label="URL"
-          rules={[{ required: true, message: "URL is required" }, { type: "url", warningOnly: true }]}
+          rules={[{ type: "url", warningOnly: true }]}
         >
           <Input disabled={disabled} placeholder="https://example.com/newsletters/..." />
         </Form.Item>
@@ -87,7 +87,7 @@ export default function NewsletterForm({ onSubmit, initialValues, disabled }) {
           valuePropName="fileList"
           getValueFromEvent={normalizeFile}
           className="md:col-span-2"
-          rules={[{ required: true, message: "Title is required" }]}
+          rules={[{ required: true, message: "File is required" }]}
         >
           <Upload
             beforeUpload={createBeforeUpload("attachment")}
