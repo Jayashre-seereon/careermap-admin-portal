@@ -484,7 +484,6 @@ const [pagination, setPagination] = useState({ current: 1, pageSize: 10 });
           <Form.Item
             label="Duration"
             name="duration"
-            rules={[validationRules.required("Duration")]}
           >
             <Input placeholder="30 Minutes" />
           </Form.Item>
@@ -565,7 +564,6 @@ const [pagination, setPagination] = useState({ current: 1, pageSize: 10 });
             <Form.Item
               label="Duration"
               name="duration"
-              rules={[validationRules.required("Duration")]}
             >
               <Input placeholder="30 Minutes" />
             </Form.Item>
